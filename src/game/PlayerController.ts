@@ -30,6 +30,7 @@ export class PlayerController {
 
   private canvas: HTMLCanvasElement;
   private enabled = false;
+  private disablePointerLock = false;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -40,9 +41,11 @@ export class PlayerController {
       onUseBattery?: () => void;
       onFootstep?: (sprinting: boolean, crouching: boolean) => void;
       onPause?: () => void;
+      disablePointerLock?: boolean;
     }
   ) {
     this.canvas = canvas;
+    this.disablePointerLock = Boolean(callbacks.disablePointerLock);
     this.onInteract = callbacks.onInteract;
     this.onToggleFlashlight = callbacks.onToggleFlashlight;
     this.onCycleFlashlightRange = callbacks.onCycleFlashlightRange;
@@ -110,7 +113,11 @@ export class PlayerController {
     this.isDragging = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
-    if (document.pointerLockElement !== this.canvas && this.canvas.requestPointerLock) {
+    if (
+      !this.disablePointerLock &&
+      document.pointerLockElement !== this.canvas &&
+      this.canvas.requestPointerLock
+    ) {
       try {
         this.canvas.requestPointerLock();
       } catch {

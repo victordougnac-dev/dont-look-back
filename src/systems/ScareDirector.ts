@@ -107,6 +107,48 @@ export class ScareDirector {
     };
   }
 
+  getAI(): GreenEntityAI {
+    return this.ai;
+  }
+
+  triggerManualScare(
+    type: ScareEventType,
+    player: PlayerSnapshot,
+    flashlight: FlashlightSystem
+  ): boolean {
+    if (this.activeScare) {
+      this.activeScare = null;
+      this.ai.isScriptedOverride = false;
+    }
+    this.graceTimer = 0;
+    const ok = this.startScare(type, player, flashlight);
+    if (!ok) {
+      // Fallback: place directly ahead in visible space so manual test always demonstrates the scare
+      const fallbackPos = player.position
+        .clone()
+        .addScaledVector(player.forward, type === 'BEHIND_YOU' ? -4.2 : 6.0);
+      fallbackPos.y = 0;
+      this.level.resolveCircleCollision(fallbackPos, 0.45);
+      this.spawnScripted(
+        fallbackPos,
+        player.position,
+        type === 'SUDDEN_CLOSE' ? 'SCARE' : type === 'DISTANT_OBSERVATION' ? 'DANCE' : 'IDLE'
+      );
+      this.activeScare = {
+        type,
+        elapsed: 0,
+        duration: type === 'SUDDEN_CLOSE' ? 1.5 : 3.2,
+        startPos: fallbackPos,
+        triggeredPeak: false,
+        flickerPhase: 0,
+      };
+      if (type === 'THE_FLICKER') flashlight.triggerEventFlicker(2.4, 0.9);
+      this.audio.playScareSting(type === 'SUDDEN_CLOSE');
+      return true;
+    }
+    return true;
+  }
+
   private updatePacing(dt: number, entityDistance: number): void {
     if (this.ai.aiState === 'CHASE') {
       this.pacing = 'CHASE';
