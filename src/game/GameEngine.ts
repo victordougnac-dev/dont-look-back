@@ -376,13 +376,26 @@ export class GameEngine {
     panel.className = 'panel interactive';
     panel.id = 'test-mode-panel';
     panel.style.cssText =
-      'position:fixed; top:14px; right:14px; width:260px; max-height:calc(100vh - 100px); overflow-y:auto; padding:10px 12px; z-index:15;';
+      'position:fixed; top:14px; right:14px; width:276px; max-height:calc(100vh - 96px); overflow-y:auto; padding:10px 12px; z-index:15;';
+    const activeLvl = this.currentLevel?.definition.id ?? 0;
     panel.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-        <span style="font-size:11px; font-weight:700; letter-spacing:0.1em; color:#9ed95e;">TEST MODE CONTROLS</span>
+        <span style="font-size:11px; font-weight:700; letter-spacing:0.1em; color:#9ed95e;">ANTIGRAVITY TEST ROOM</span>
         <button class="btn" id="tm-toggle" style="padding:2px 7px; font-size:10px;">${this.testPanelOpen ? 'HIDE' : 'SHOW'}</button>
       </div>
+      <div id="tm-telemetry" style="font-size:10px; color:#9fb09d; margin-bottom:6px; font-family:monospace;">AI: -- • Anim: -- • --m</div>
       <div id="tm-body" style="display:${this.testPanelOpen ? 'flex' : 'none'}; flex-direction:column; gap:8px;">
+        <div class="menu-section-label" style="margin:0;">Switch Room / Level</div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+          <button class="btn ${activeLvl === 0 ? 'active' : ''}" data-tm-lvl="0" style="padding:3px 6px; font-size:10px;">TEST</button>
+          <button class="btn ${activeLvl === 1 ? 'active' : ''}" data-tm-lvl="1" style="padding:3px 6px; font-size:10px;">L1</button>
+          <button class="btn ${activeLvl === 2 ? 'active' : ''}" data-tm-lvl="2" style="padding:3px 6px; font-size:10px;">L2 UNDER</button>
+          <button class="btn ${activeLvl === 3 ? 'active' : ''}" data-tm-lvl="3" style="padding:3px 6px; font-size:10px;">L3</button>
+          <button class="btn ${activeLvl === 4 ? 'active' : ''}" data-tm-lvl="4" style="padding:3px 6px; font-size:10px;">L4</button>
+          <button class="btn ${activeLvl === 5 ? 'active' : ''}" data-tm-lvl="5" style="padding:3px 6px; font-size:10px;">L5</button>
+          <button class="btn" id="tm-lab" style="padding:3px 6px; font-size:10px;">LAB</button>
+        </div>
+
         <div class="menu-section-label" style="margin:0;">Scare & Corner Triggers</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
           <button class="btn" data-tm-scare="CORNER_AMBUSH" style="padding:4px 5px; font-size:10px;">Corner Ambush</button>
@@ -392,15 +405,18 @@ export class GameEngine {
           <button class="btn" data-tm-scare="BEHIND_YOU" style="padding:4px 5px; font-size:10px;">Behind You</button>
           <button class="btn" data-tm-scare="THE_FLICKER" style="padding:4px 5px; font-size:10px;">The Flicker</button>
           <button class="btn" data-tm-scare="FALSE_SAFE_ROOM" style="padding:4px 5px; font-size:10px;">False Safe</button>
-          <button class="btn danger" data-tm-scare="CHASE_INITIATION" style="padding:4px 5px; font-size:10px;">Start Chase</button>
+          <button class="btn" id="tm-dance-stare" style="padding:4px 5px; font-size:10px;">Dance → Stare</button>
+          <button class="btn danger" data-tm-scare="CHASE_INITIATION" style="grid-column:span 2; padding:4px 5px; font-size:10px;">Start Look-Back Chase</button>
         </div>
+
         <div class="menu-section-label" style="margin:0;">Full-Screen Jumpscares</div>
         <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px;">
           <button class="btn danger" data-tm-jump="0" style="padding:4px; font-size:10px;">Jump 1</button>
           <button class="btn danger" data-tm-jump="1" style="padding:4px; font-size:10px;">Jump 2</button>
           <button class="btn danger" data-tm-jump="2" style="padding:4px; font-size:10px;">Jump 3</button>
         </div>
-        <div class="menu-section-label" style="margin:0;">Entity Animations</div>
+
+        <div class="menu-section-label" style="margin:0;">Entity Animations (All 9 States)</div>
         <div style="display:flex; flex-wrap:wrap; gap:4px;">
           <button class="btn active" data-tm-anim="AUTO" style="padding:3px 6px; font-size:10px;">AUTO AI</button>
           <button class="btn" data-tm-anim="IDLE" style="padding:3px 6px; font-size:10px;">IDLE</button>
@@ -408,12 +424,16 @@ export class GameEngine {
           <button class="btn" data-tm-anim="STARE" style="padding:3px 6px; font-size:10px;">STARE</button>
           <button class="btn" data-tm-anim="HEAD_TILT" style="padding:3px 6px; font-size:10px;">TILT</button>
           <button class="btn" data-tm-anim="SNEAK" style="padding:3px 6px; font-size:10px;">SNEAK</button>
-          <button class="btn" data-tm-anim="ALIEN_RUN" style="padding:3px 6px; font-size:10px;">RUN</button>
+          <button class="btn" data-tm-anim="ALIEN_RUN" style="padding:3px 6px; font-size:10px;">ALIEN_RUN</button>
+          <button class="btn" data-tm-anim="CHASE" style="padding:3px 6px; font-size:10px;">CHASE</button>
+          <button class="btn" data-tm-anim="DISAPPEAR" style="padding:3px 6px; font-size:10px;">FADE</button>
           <button class="btn" data-tm-anim="JUMPSCARE" style="padding:3px 6px; font-size:10px;">SCARE</button>
         </div>
+
         <div style="display:flex; gap:4px;">
-          <button class="btn" id="tm-refill" style="flex:1; padding:4px 6px; font-size:10px;">Refill 100%</button>
-          <button class="btn" id="tm-menu" style="flex:1; padding:4px 6px; font-size:10px;">MAIN MENU</button>
+          <button class="btn" id="tm-range" style="flex:1; padding:4px 5px; font-size:10px;">Beam (R)</button>
+          <button class="btn" id="tm-refill" style="flex:1; padding:4px 5px; font-size:10px;">Refill 100%</button>
+          <button class="btn" id="tm-menu" style="flex:1; padding:4px 5px; font-size:10px;">MENU</button>
         </div>
       </div>
     `;
@@ -428,12 +448,44 @@ export class GameEngine {
       tBtn.textContent = this.testPanelOpen ? 'HIDE' : 'SHOW';
     });
 
+    panel.querySelectorAll<HTMLButtonElement>('[data-tm-lvl]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audio.initOnUserGesture();
+        this.startLevel(Number(b.dataset.tmLvl));
+      });
+    });
+
+    panel.querySelector('#tm-lab')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.initOnUserGesture();
+      this.openShowcase();
+    });
+
+    const animBtns = panel.querySelectorAll<HTMLButtonElement>('[data-tm-anim]');
+    const setAnimActive = (key: string) => {
+      animBtns.forEach((x) => x.classList.toggle('active', x.dataset.tmAnim === key));
+    };
+
+    panel.querySelector('#tm-dance-stare')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.initOnUserGesture();
+      if (!this.directorHooks || !this.lastSnapshot || !this.flashlight) return;
+      this.manualAnimOverride = null;
+      setAnimActive('AUTO');
+      this.directorHooks
+        .getDirector()
+        .triggerManualScare('DISTANT_OBSERVATION', this.lastSnapshot, this.flashlight);
+      this.hud.showSubtitle('Look straight at it while it dances to trigger THE STARE!', 2400);
+    });
+
     panel.querySelectorAll<HTMLButtonElement>('[data-tm-scare]').forEach((b) => {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
         this.audio.initOnUserGesture();
         if (!this.directorHooks || !this.lastSnapshot || !this.flashlight) return;
         this.manualAnimOverride = null;
+        setAnimActive('AUTO');
         const type = b.dataset.tmScare as ScareEventType;
         this.directorHooks
           .getDirector()
@@ -450,11 +502,13 @@ export class GameEngine {
       });
     });
 
-    panel.querySelectorAll<HTMLButtonElement>('[data-tm-anim]').forEach((b) => {
+    animBtns.forEach((b) => {
       b.addEventListener('click', (e) => {
         e.stopPropagation();
+        this.audio.initOnUserGesture();
         if (!this.directorHooks || !this.lastSnapshot || !this.currentLevel) return;
         const val = b.dataset.tmAnim!;
+        setAnimActive(val);
         const ai = this.directorHooks.getAI();
         if (val === 'AUTO') {
           this.manualAnimOverride = null;
@@ -491,12 +545,19 @@ export class GameEngine {
       });
     });
 
+    panel.querySelector('#tm-range')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.initOnUserGesture();
+      this.handleCycleRange(1);
+    });
+
     panel.querySelector('#tm-refill')?.addEventListener('click', (e) => {
       e.stopPropagation();
       if (!this.flashlight) return;
       this.flashlight.battery = 100;
       this.flashlight.spareBatteries = Math.max(2, this.flashlight.spareBatteries);
       this.flashlight.isOn = true;
+      this.hud.showSubtitle('Battery recharged 100%', 1200);
     });
 
     panel.querySelector('#tm-menu')?.addEventListener('click', (e) => {
@@ -965,6 +1026,11 @@ export class GameEngine {
         const animState = ai.animator.getState();
         isDancing = animState === 'DANCE';
         isStaring = animState === 'STARE';
+
+        const telEl = this.uiRoot.querySelector('#tm-telemetry');
+        if (telEl) {
+          telEl.textContent = `AI: ${ai.aiState} • Anim: ${animState} • ${entityDistance.toFixed(1)}m`;
+        }
 
         if (ai.justVanishedQuietly) {
           ai.justVanishedQuietly = false;
