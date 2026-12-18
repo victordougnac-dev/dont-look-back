@@ -117,41 +117,53 @@ export function buildLevel(
   const hemi = new THREE.HemisphereLight(0x344436, 0x080a08, 0.48);
   group.add(hemi);
 
+  const biome = definition.biome ?? (definition.industrialFloor ? 'underground' : 'offices');
   const useBump = quality !== 'low';
   const wallBump = useBump ? ProceduralTextures.getWallBumpMap() : null;
   const floorBump = useBump ? ProceduralTextures.getFloorBumpMap() : null;
 
-  const wallMats = ([0, 1, 2] as const).map(
-    (v) =>
-      new THREE.MeshStandardMaterial({
-        map: ProceduralTextures.getWallTexture(definition.wallTint, v),
-        bumpMap: wallBump,
-        bumpScale: useBump ? 0.045 : 0,
-        roughness: v === 1 ? 0.94 : 0.88,
-        metalness: v === 1 ? 0.06 : 0.03,
-      })
-  );
+  const wallMats = ([0, 1, 2] as const).map((v) => {
+    const map =
+      biome === 'poolrooms'
+        ? ProceduralTextures.getPoolTileTexture(definition.wallTint, true)
+        : ProceduralTextures.getWallTexture(definition.wallTint, v);
+    return new THREE.MeshStandardMaterial({
+      map,
+      bumpMap: biome === 'poolrooms' ? null : wallBump,
+      bumpScale: useBump && biome !== 'poolrooms' ? 0.045 : 0,
+      roughness: biome === 'poolrooms' ? 0.36 : v === 1 ? 0.94 : 0.88,
+      metalness: biome === 'poolrooms' ? 0.1 : v === 1 ? 0.06 : 0.03,
+    });
+  });
 
-  const floorTex = ProceduralTextures.getFloorTexture(
-    definition.floorTint,
-    Boolean(definition.industrialFloor)
-  );
+  const floorTex =
+    biome === 'poolrooms'
+      ? ProceduralTextures.getPoolTileTexture(definition.floorTint, false)
+      : biome === 'mall'
+      ? ProceduralTextures.getMallTerrazzoTexture(definition.floorTint)
+      : ProceduralTextures.getFloorTexture(
+          definition.floorTint,
+          Boolean(definition.industrialFloor)
+        );
   floorTex.repeat.set(cols, rows);
   if (floorBump) floorBump.repeat.set(cols, rows);
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    bumpMap: floorBump,
+    bumpMap: biome === 'poolrooms' || biome === 'mall' ? null : floorBump,
     bumpScale: useBump ? 0.028 : 0,
-    roughness: 0.84,
-    metalness: 0.07,
+    roughness: biome === 'poolrooms' ? 0.34 : biome === 'mall' ? 0.45 : 0.84,
+    metalness: biome === 'poolrooms' ? 0.14 : biome === 'mall' ? 0.1 : 0.07,
   });
 
-  const ceilTex = ProceduralTextures.getCeilingTexture(definition.ceilingTint);
+  const ceilTex =
+    biome === 'poolrooms'
+      ? ProceduralTextures.getPoolTileTexture(definition.ceilingTint, false)
+      : ProceduralTextures.getCeilingTexture(definition.ceilingTint);
   ceilTex.repeat.set(cols, rows);
   const ceilMat = new THREE.MeshStandardMaterial({
     map: ceilTex,
-    roughness: 0.95,
+    roughness: biome === 'poolrooms' ? 0.42 : 0.95,
     metalness: 0.03,
   });
 
@@ -163,9 +175,19 @@ export function buildLevel(
     metalness: 0.1,
   });
 
+  const waterTileMat = new THREE.MeshStandardMaterial({
+    color: 0x3db6c4,
+    emissive: 0x0b353c,
+    emissiveIntensity: 0.42,
+    roughness: 0.12,
+    metalness: 0.35,
+    transparent: true,
+    opacity: 0.74,
+  });
+
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x1a1e1b,
-    roughness: 0.78,
+    color: biome === 'poolrooms' ? 0x264446 : biome === 'mall' ? 0x262328 : 0x1a1e1b,
+    roughness: biome === 'poolrooms' ? 0.45 : 0.78,
     metalness: 0.25,
   });
   const ductMat = new THREE.MeshStandardMaterial({
@@ -370,12 +392,18 @@ export function buildLevel(
         if (hash === 3) {
           propBuilder.buildElectricalPanel(staticPropGroup, wallEdge, wallFacing.rotY);
         } else if (hash === 7) {
+          const signLabel =
+            biome === 'mall'
+              ? ['FOOD COURT', 'STORE CLOSED', 'ARCADE WING', 'ESCALATORS'][roomNum++ % 4]
+              : biome === 'poolrooms'
+              ? `POOL BAY ${roomNum++}`
+              : `${definition.sectorCode} • RM ${roomNum++}`;
           propBuilder.buildWallSign(
             staticPropGroup,
             wallEdge,
             wallFacing.rotY,
-            `${definition.sectorCode} • RM ${roomNum++}`,
-            '#9c7a32'
+            signLabel,
+            biome === 'poolrooms' ? '#2c7a78' : biome === 'mall' ? '#7d4d6b' : '#9c7a32'
           );
         } else if (hash === 13 && quality !== 'low') {
           propBuilder.buildScatteredFloorPapers(staticPropGroup, worldPos);
@@ -389,9 +417,29 @@ export function buildLevel(
         }
       }
 
-      if (ch === 'S') {
+      if (ch === 'W') {
+        const water = new THREE.Mesh(
+          new THREE.PlaneGeometry(cellSize * 0.995, cellSize * 0.995),
+          waterTileMat
+        );
+        water.rotation.x = -Math.PI / 2;
+        water.position.set(worldPos.x, 0.042, worldPos.z);
+        staticPropGroup.add(water);
+      } else if (ch === 'S') {
         spawnPosition = worldPos.clone();
         if (wallFacing) {
+          propBuilder.buildDoorFrame(
+            staticPropGroup,
+            new THREE.Vector3(
+              worldPos.x + wallFacing.dx * (cellSize * 0.44),
+              0,
+              worldPos.z + wallFacing.dz * (cellSize * 0.44)
+            ),
+            wallFacing.rotY,
+            cellSize,
+            wallHeight,
+            false
+          );
           propBuilder.buildWallSign(
             staticPropGroup,
             new THREE.Vector3(
@@ -643,6 +691,54 @@ export function buildLevel(
           collected: false,
           mesh: fGroup,
         });
+      } else if (ch === 'X') {
+        const termGroup = new THREE.Group();
+        termGroup.position.set(worldPos.x, 0, worldPos.z);
+        if (wallFacing) {
+          termGroup.rotation.y = wallFacing.rotY + Math.PI;
+        }
+
+        const base = new THREE.Mesh(
+          new THREE.BoxGeometry(0.68, 1.05, 0.48),
+          fuseBaseMat
+        );
+        base.position.y = 0.525;
+        termGroup.add(base);
+
+        const screen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.54, 0.36, 0.08),
+          new THREE.MeshStandardMaterial({
+            color: 0x38d8c8,
+            emissive: 0x1ca898,
+            emissiveIntensity: 1.5,
+            roughness: 0.25,
+          })
+        );
+        screen.position.set(0, 1.24, 0.04);
+        screen.rotation.x = -0.22;
+        termGroup.add(screen);
+
+        const beacon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.055, 8, 8),
+          keycardMat
+        );
+        beacon.position.set(0.22, 1.08, 0.16);
+        termGroup.add(beacon);
+
+        group.add(termGroup);
+        propColliders.push({
+          minX: worldPos.x - 0.34,
+          maxX: worldPos.x + 0.34,
+          minZ: worldPos.z - 0.34,
+          maxZ: worldPos.z + 0.34,
+        });
+        collectibles.push({
+          id: `secret-${collectIdx++}`,
+          kind: 'secret_console',
+          position: worldPos.clone(),
+          collected: false,
+          mesh: termGroup,
+        });
       }
 
       if (ch === 'L') {
@@ -756,7 +852,7 @@ export function buildLevel(
     group.add(pipeMesh);
   }
 
-  // Detailed Exit Bulkhead Door + Frame + Handle + Illuminated EXIT Sign
+  // Detailed Exit Bulkhead / Elevator Door + Frame + Handle + Illuminated EXIT Sign
   propBuilder.buildDoorFrame(
     staticPropGroup,
     new THREE.Vector3(exitPosition.x + cellSize * 0.42, 0, exitPosition.z),
@@ -765,6 +861,23 @@ export function buildLevel(
     wallHeight,
     false
   );
+
+  if (definition.nextSectorLabel) {
+    const destSign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.98, 0.24, 0.04),
+      new THREE.MeshStandardMaterial({
+        map: ProceduralTextures.getSignTexture(
+          definition.nextSectorLabel,
+          '#18241d',
+          '#b7e0be'
+        ),
+        roughness: 0.65,
+      })
+    );
+    destSign.position.set(exitPosition.x + cellSize * 0.36, 2.9, exitPosition.z);
+    destSign.rotation.y = -Math.PI / 2;
+    staticPropGroup.add(destSign);
+  }
 
   // Merge all static props, signs, housings & frames into 1 draw call per shared material
   mergeStaticGroupByMaterial(staticPropGroup, group, quality === 'high');

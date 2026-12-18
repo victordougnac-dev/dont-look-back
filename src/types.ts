@@ -26,6 +26,10 @@ export type EntityAIState =
   | 'DISAPPEAR';
 
 export type ScareEventType =
+  | 'CORRIDOR_CHARGE'
+  | 'DISAPPEARING_FIGURE'
+  | 'THE_HEAD_TURN'
+  | 'CORNER_APPEARANCE'
   | 'DISTANT_SILHOUETTE'
   | 'QUICK_CROSSING'
   | 'THE_PEEKER'
@@ -73,7 +77,7 @@ export interface ScareSpot {
 
 export interface CollectibleSpawn {
   id: string;
-  kind: 'battery' | 'fuse' | 'keycard' | 'lore';
+  kind: 'battery' | 'fuse' | 'keycard' | 'lore' | 'secret_console';
   position: THREE.Vector3;
   collected: boolean;
   mesh?: THREE.Object3D;
@@ -111,7 +115,9 @@ export interface LevelDefinition {
   name: string;
   subtitle: string;
   sectorCode: string;
-  grid: string[]; // '#' = wall, '.' = floor, 'S' = spawn, 'E' = exit, 'R' = safe room, 'B' = battery, 'K' = fuse/breaker, 'L' = light, 'P' = patrol, 'N' = lore note, 'G' = generator/control room, 'M' = security monitors/desk, 'H' = shelf/storage, 'D' = locked maintenance door, 'C' = keycard
+  biome?: 'offices' | 'poolrooms' | 'mall' | 'underground' | 'finale';
+  nextSectorLabel?: string;
+  grid: string[]; // '#' = wall, '.' = floor, 'W' = shallow pool water, 'S' = spawn, 'E' = exit, 'R' = safe room, 'B' = battery, 'K' = fuse/breaker, 'L' = light, 'P' = patrol, 'N' = lore note, 'G' = generator/control room, 'M' = security monitors/desk, 'H' = shelf/storage, 'D' = locked maintenance door, 'C' = keycard, 'X' = secret containment console
   cellSize: number;
   wallHeight: number;
   fogColor: number;

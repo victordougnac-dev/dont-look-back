@@ -13,6 +13,8 @@ export class HUD {
   private promptEl!: HTMLElement;
   private subtitleEl!: HTMLElement;
   private scareFlashEl!: HTMLElement;
+  private blackoutEl: HTMLElement | null = null;
+  private lightFlashEl: HTMLElement | null = null;
 
   private subtitleTimeout = 0;
   private isTestMode = false;
@@ -68,6 +70,8 @@ export class HUD {
 
       <div class="prompt-banner" id="hud-prompt" style="display: none"></div>
       <div class="subtitle-banner" id="hud-subtitle" style="display: none"></div>
+      <div class="hud-blackout" id="hud-blackout"></div>
+      <div class="hud-lightflash" id="hud-lightflash"></div>
     `;
 
     this.levelEl = this.root.querySelector('#hud-level')!;
@@ -81,6 +85,8 @@ export class HUD {
     this.promptEl = this.root.querySelector('#hud-prompt')!;
     this.subtitleEl = this.root.querySelector('#hud-subtitle')!;
     this.scareFlashEl = this.root.querySelector('#scare-flash')!;
+    this.blackoutEl = this.root.querySelector('#hud-blackout');
+    this.lightFlashEl = this.root.querySelector('#hud-lightflash');
   }
 
   update(
@@ -194,6 +200,22 @@ export class HUD {
     this.scareFlashEl.classList.add('active');
     window.setTimeout(() => {
       this.scareFlashEl?.classList.remove('active');
+    }, durationMs);
+  }
+
+  triggerBlackout(durationMs = 550): void {
+    if (!this.blackoutEl) return;
+    this.blackoutEl.classList.add('active');
+    window.setTimeout(() => {
+      this.blackoutEl?.classList.remove('active');
+    }, durationMs);
+  }
+
+  triggerLightFlash(durationMs = 120): void {
+    if (!this.lightFlashEl) return;
+    this.lightFlashEl.classList.add('active');
+    window.setTimeout(() => {
+      this.lightFlashEl?.classList.remove('active');
     }, durationMs);
   }
 }

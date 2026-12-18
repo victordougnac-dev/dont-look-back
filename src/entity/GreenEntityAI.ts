@@ -28,6 +28,7 @@ export class GreenEntityAI {
   hasLineOfSightToPlayer = false;
   lastKnownPlayerPos: THREE.Vector3 | null = null;
   isScriptedOverride = false;
+  manualStareNeckControl = false;
 
   // Look-back & unpredictable hunting telemetry
   isPlayerLookingAtMe = false;
@@ -333,6 +334,32 @@ export class GreenEntityAI {
     this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-10 * dt));
   }
 
+  /**
+   * Continuous high-speed corridor charge toward player without small teleport steps.
+   */
+  chargeStepToward(targetWorld: THREE.Vector3, speed: number, dt: number): number {
+    const dx = targetWorld.x - this.position.x;
+    const dz = targetWorld.z - this.position.z;
+    const straightDist = Math.hypot(dx, dz);
+    if (straightDist < 0.05) return straightDist;
+
+    const eyeFrom = new THREE.Vector3(this.position.x, 1.5, this.position.z);
+    const eyeTo = new THREE.Vector3(targetWorld.x, 1.5, targetWorld.z);
+
+    if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
+      const step = Math.min(straightDist, speed * dt);
+      this.position.x += (dx / straightDist) * step;
+      this.position.z += (dz / straightDist) * step;
+      this.level.resolveCircleCollision(this.position, 0.36);
+      this.yaw = Math.atan2(dx, dz);
+    } else {
+      this.pathRecalcTimer = Math.min(this.pathRecalcTimer, 0.08);
+      this.moveToward(targetWorld, speed, dt);
+    }
+
+    return Math.hypot(targetWorld.x - this.position.x, targetWorld.z - this.position.z);
+  }
+
   private updateLookBackDetection(
     dt: number,
     player: PlayerSnapshot,
@@ -381,7 +408,7 @@ export class GreenEntityAI {
     if (this.isScriptedOverride) {
       this.hasLineOfSightToPlayer = this.level.hasLineOfSight(entityEye, playerEye);
       this.updateLookBackDetection(dt, player, distToPlayer);
-      if (this.animator.getState() === 'STARE') {
+      if (this.animator.getState() === 'STARE' && !this.manualStareNeckControl) {
         this.updateNeckStareAngle(player.position);
       }
       this.model.rig.root.position.copy(this.position);
@@ -494,16 +521,16 @@ export class GreenEntityAI {
         const arrived = this.moveToward(target, this.tuning.patrolSpeed, dt);
         if (arrived) {
           this.patrolIndex = (this.patrolIndex + 1) % waypoints.length;
-          if (Math.random() < 0.45) {
+          if (Math.random() < 0.55) {
             this.setState('IDLE');
           }
         }
 
         if (
           this.isPlayerLookingAtMe &&
-          this.lookAtDuration > 0.35 &&
+          this.lookAtDuration > 0.45 &&
           this.stareCooldown <= 0 &&
-          Math.random() < 0.45
+          Math.random() < 0.35
         ) {
           this.triggerTheStare(player.position, false);
           break;
@@ -511,12 +538,12 @@ export class GreenEntityAI {
 
         if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
           if (
-            distToPlayer < 9.5 &&
-            Math.random() < this.tuning.stalkAggression * 0.75
+            distToPlayer < 8.2 &&
+            Math.random() < this.tuning.stalkAggression * 0.45
           ) {
             this.setState('CHASE');
           } else {
-            this.setState(Math.random() < 0.58 ? 'OBSERVE' : 'STALK');
+            this.setState(Math.random() < 0.42 ? 'OBSERVE' : 'STALK');
           }
         }
         break;
@@ -655,8 +682,8 @@ export class GreenEntityAI {
       case 'DISAPPEAR': {
         this.animator.setState('DISAPPEAR');
         if (this.animator.disappearProgress >= 1) {
-          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.3;
-          this.relocateHiddenFromPlayer(player, 9.5, relocateAhead);
+          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.25;
+          this.relocateHiddenFromPlayer(player, 14, relocateAhead);
         }
         break;
       }

@@ -497,10 +497,53 @@ export class AudioEngine {
     src.start(now, Math.random() * 0.4, 0.15);
   }
 
+  private introBeatIdx = 0;
+
+  private playOriginalDanceNote(distance: number, tempo: number): void {
+    if (!this.ctx || !this.musicGain || this.muted) return;
+    const atten = Math.max(0.08, 1 - distance / 24);
+    const now = this.ctx.currentTime;
+    const pitchScale = 0.48 + 0.52 * Math.max(0.12, Math.min(1.0, tempo));
+
+    // Original eerie-playful 108 BPM syncopated synth bass + hollow marimba lead (inspired by meme bounce, original composition)
+    const bassPattern = [110.0, 0, 130.81, 146.83, 110.0, 0, 164.81, 130.81];
+    const leadPattern = [329.63, 392.0, 329.63, 293.66, 329.63, 440.0, 392.0, 311.13];
+    const step = this.introBeatIdx % 8;
+    this.introBeatIdx++;
+
+    const bassF = bassPattern[step];
+    if (bassF > 0) {
+      const bOsc = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bOsc.type = 'triangle';
+      bOsc.frequency.setValueAtTime(bassF * pitchScale, now);
+      bOsc.frequency.exponentialRampToValueAtTime(bassF * pitchScale * 0.88, now + 0.19);
+      bGain.gain.setValueAtTime(0.075 * atten, now);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      bOsc.connect(bGain);
+      bGain.connect(this.musicGain);
+      bOsc.start(now);
+      bOsc.stop(now + 0.24);
+    }
+
+    const leadF = leadPattern[step];
+    const lOsc = this.ctx.createOscillator();
+    const lGain = this.ctx.createGain();
+    lOsc.type = 'sine';
+    lOsc.frequency.setValueAtTime(leadF * pitchScale, now);
+    lGain.gain.setValueAtTime(0.038 * atten, now);
+    lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18 / Math.max(0.25, tempo));
+    lOsc.connect(lGain);
+    lGain.connect(this.musicGain);
+    lOsc.start(now);
+    lOsc.stop(now + 0.22 / Math.max(0.25, tempo));
+  }
+
   updateIntroAudio(
-    phase: 'hum' | 'corridor' | 'dance' | 'freeze' | 'title' | 'black',
+    phase: 'hum' | 'dance' | 'face_change' | 'title' | 'corridor_flash' | 'black',
     dt: number,
-    distance: number
+    distance: number,
+    tempo = 1.0
   ): void {
     if (
       !this.ctx ||
@@ -513,40 +556,78 @@ export class AudioEngine {
     }
     const now = this.ctx.currentTime;
     if (phase === 'hum') {
-      this.droneFilter.frequency.setTargetAtTime(115, now, 0.18);
-      this.droneGain.gain.setTargetAtTime(0.11, now, 0.18);
-      this.tensionGain.gain.setTargetAtTime(0.012, now, 0.2);
+      this.droneFilter.frequency.setTargetAtTime(110, now, 0.2);
+      this.droneGain.gain.setTargetAtTime(0.11, now, 0.2);
+      this.tensionGain.gain.setTargetAtTime(0.014, now, 0.2);
       this.tensionOsc.frequency.setTargetAtTime(60, now, 0.2);
-    } else if (phase === 'corridor') {
-      this.droneFilter.frequency.setTargetAtTime(195, now, 0.22);
-      this.droneGain.gain.setTargetAtTime(0.14, now, 0.22);
-      this.tensionGain.gain.setTargetAtTime(0.028, now, 0.22);
-      this.tensionOsc.frequency.setTargetAtTime(120, now, 0.2);
     } else if (phase === 'dance') {
-      this.droneFilter.frequency.setTargetAtTime(240, now, 0.2);
-      this.droneGain.gain.setTargetAtTime(0.15, now, 0.2);
-      this.tensionGain.gain.setTargetAtTime(0.045, now, 0.2);
-      this.tensionOsc.frequency.setTargetAtTime(138.6, now, 0.25);
-      this.danceBeatTimer -= dt;
+      const clampedTempo = Math.max(0.14, Math.min(1.0, tempo));
+      this.droneFilter.frequency.setTargetAtTime(140 + 130 * clampedTempo, now, 0.15);
+      this.droneGain.gain.setTargetAtTime(0.12 + (1 - clampedTempo) * 0.08, now, 0.15);
+      this.tensionGain.gain.setTargetAtTime(0.02 + (1 - clampedTempo) * 0.06, now, 0.15);
+      this.tensionOsc.frequency.setTargetAtTime(98 + 40 * clampedTempo, now, 0.2);
+      this.danceBeatTimer -= dt * clampedTempo;
       if (this.danceBeatTimer <= 0) {
-        this.danceBeatTimer = 0.383;
-        this.playDancePulse(distance);
+        this.danceBeatTimer = 0.275; // ~109 BPM eighth-note bounce, stretches naturally when tempo drops!
+        this.playOriginalDanceNote(distance, clampedTempo);
       }
-    } else if (phase === 'freeze' || phase === 'title') {
-      // Abrupt silence hold so the freeze and title sting hit with full tension
-      this.droneFilter.frequency.setTargetAtTime(75, now, 0.04);
-      this.droneGain.gain.setTargetAtTime(phase === 'freeze' ? 0.012 : 0.004, now, 0.04);
-      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.03);
+    } else if (phase === 'face_change') {
+      // Uncanny low silence with creeping sub-pressure as head tilts & jaw widens
+      this.droneFilter.frequency.setTargetAtTime(84, now, 0.08);
+      this.droneGain.gain.setTargetAtTime(0.045, now, 0.08);
+      this.tensionGain.gain.setTargetAtTime(0.055, now, 0.25);
+      this.tensionOsc.frequency.setTargetAtTime(74, now, 0.25);
+    } else if (phase === 'title') {
+      this.droneFilter.frequency.setTargetAtTime(72, now, 0.08);
+      this.droneGain.gain.setTargetAtTime(0.02, now, 0.08);
+      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.06);
+    } else if (phase === 'corridor_flash') {
+      this.droneFilter.frequency.setTargetAtTime(420, now, 0.03);
+      this.droneGain.gain.setTargetAtTime(0.22, now, 0.03);
+      this.tensionGain.gain.setTargetAtTime(0.12, now, 0.03);
+      this.tensionOsc.frequency.setTargetAtTime(164, now, 0.05);
     } else {
-      this.droneGain.gain.setTargetAtTime(0.0, now, 0.05);
-      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.05);
+      // Exact dead silence during 2-second blackout
+      this.droneGain.gain.setTargetAtTime(0.0, now, 0.02);
+      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.02);
     }
+  }
+
+  playIntroFlashBang(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    // Sharp electrical arc + breaker snap
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1850;
+    filter.Q.value = 0.7;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.3, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0, 0.36);
+
+    const thud = this.ctx.createOscillator();
+    const tGain = this.ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(140, now);
+    thud.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+    tGain.gain.setValueAtTime(0.28, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+    thud.connect(tGain);
+    tGain.connect(this.sfxGain);
+    thud.start(now);
+    thud.stop(now + 0.46);
   }
 
   playIntroMusicCut(): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
     const now = this.ctx.currentTime;
-    // Subtle tape-stop electrical click + faint neck creak
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
@@ -626,6 +707,92 @@ export class AudioEngine {
       thump.start(now + offset);
       thump.stop(now + offset + 0.22);
     }
+  }
+
+  playAppearanceCue(kind: 'still' | 'headturn' | 'corner'): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    if (kind === 'still') {
+      // Hollow metallic corridor chime + low sub pressure
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(196, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 0.9);
+      gain.gain.setValueAtTime(0.14, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.98);
+    } else if (kind === 'headturn') {
+      // Dry bone/neck creak + rising tension tone
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.linearRampToValueAtTime(310, now + 1.1);
+      gain.gain.setValueAtTime(0.02, now);
+      gain.gain.linearRampToValueAtTime(0.12, now + 0.7);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 1.28);
+    } else {
+      // Sudden corner breath hiss
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1100;
+      filter.Q.value = 2.2;
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(0.15, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(now, 0, 0.38);
+    }
+  }
+
+  playChargeRush(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(350, now);
+    filter.frequency.exponentialRampToValueAtTime(1900, now + 0.75);
+    filter.Q.value = 1.1;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.linearRampToValueAtTime(0.26, now + 0.65);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0, 0.98);
+  }
+
+  playBlackoutCut(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(110, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + 0.25);
+    gain.gain.setValueAtTime(0.26, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    sub.connect(gain);
+    gain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.3);
   }
 
   dispose(): void {

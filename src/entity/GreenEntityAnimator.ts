@@ -30,8 +30,11 @@ export class GreenEntityAnimator {
   private time = 0;
   private stateTime = 0;
   private danceTime = 0;
+  private danceTempo = 1.0;
   private danceVariation = 0;
   private jawOpen = 0;
+  private customJawOverride: number | null = null;
+  private customHeadTilt: number | null = null;
 
   private headTiltTimer = 1.6;
   private headTiltTarget = 0;
@@ -56,6 +59,18 @@ export class GreenEntityAnimator {
 
   getState(): EntityAnimState {
     return this.state;
+  }
+
+  setDanceTempo(tempo: number): void {
+    this.danceTempo = THREE.MathUtils.clamp(tempo, 0.05, 1.5);
+  }
+
+  setCustomJaw(jaw: number | null): void {
+    this.customJawOverride = jaw === null ? null : THREE.MathUtils.clamp(jaw, 0, 1);
+  }
+
+  setCustomHeadTilt(tiltRad: number | null): void {
+    this.customHeadTilt = tiltRad;
   }
 
   setState(next: EntityAnimState, freezeCurrentArms = false): void {
@@ -84,6 +99,12 @@ export class GreenEntityAnimator {
       };
     } else if (next !== 'STARE') {
       this.frozenPose = null;
+      this.customHeadTilt = null;
+      this.customJawOverride = null;
+    }
+
+    if (next !== 'DANCE') {
+      this.danceTempo = 1.0;
     }
 
     if (next === 'DISAPPEAR') {
@@ -96,6 +117,9 @@ export class GreenEntityAnimator {
 
   resetDisappear(): void {
     this.disappearProgress = 0;
+    this.danceTempo = 1.0;
+    this.customJawOverride = null;
+    this.customHeadTilt = null;
     this.model.setOpacity(1);
   }
 
@@ -256,8 +280,10 @@ export class GreenEntityAnimator {
         headRotY = this.stareRelativeYaw * 0.38;
         neckRotX = -0.04 + this.stareRelativePitch * 0.45;
         headRotX = this.stareRelativePitch * 0.55;
-        // Occasional subtle eerie tilt mid-stare
-        if (this.stateTime > 1.4) {
+        if (this.customHeadTilt !== null) {
+          neckRotZ = this.customHeadTilt * 0.42;
+          headRotZ = this.customHeadTilt * 0.65;
+        } else if (this.stateTime > 1.4) {
           headRotZ = Math.sin((this.stateTime - 1.4) * 1.4) * 0.22;
         }
 
@@ -269,18 +295,19 @@ export class GreenEntityAnimator {
         rHipZ = 0.08;
         rKneeX = 0.5;
         rAnkleX = -0.24;
-        jawTarget = 0.04;
+        jawTarget = this.customJawOverride !== null ? this.customJawOverride : 0.04;
         break;
       }
 
       case 'DANCE': {
-        blendSpeed = 11.0;
-        this.danceTime += clampedDt;
-        const cycle = 4.6;
+        blendSpeed = 5.5 + 6.5 * this.danceTempo;
+        const prevDanceTime = this.danceTime;
+        this.danceTime += clampedDt * this.danceTempo;
+        const cycle = 4.4;
         const u = (this.danceTime % cycle) / cycle;
 
         // Change variation gently every loop
-        if (Math.floor(this.danceTime / cycle) !== Math.floor((this.danceTime - clampedDt) / cycle)) {
+        if (Math.floor(this.danceTime / cycle) !== Math.floor(prevDanceTime / cycle)) {
           this.danceVariation = (this.danceVariation + 1) % 3;
         }
 
@@ -463,8 +490,8 @@ export class GreenEntityAnimator {
       }
 
       case 'DISAPPEAR': {
-        blendSpeed = 12.0;
-        const fadeDuration = 0.65;
+        blendSpeed = 10.0;
+        const fadeDuration = 0.55;
         this.disappearProgress = THREE.MathUtils.clamp(
           this.stateTime / fadeDuration,
           0,
@@ -472,20 +499,22 @@ export class GreenEntityAnimator {
         );
         const ease = this.disappearProgress * this.disappearProgress;
 
-        pelvisY = 1.11 - ease * 0.34;
-        spineRotX = 0.12 + ease * 0.25;
-        headRotZ = 0.42;
-        headRotX = -0.15;
-        lShoulderZ = -0.32 - ease * 0.3;
-        rShoulderZ = 0.32 + ease * 0.3;
-        lElbowX = -0.35;
-        rElbowX = -0.35;
-        lHipX = -0.35 - ease * 0.4;
-        lHipZ = -0.1;
-        rHipX = -0.35 - ease * 0.4;
-        rHipZ = 0.1;
-        lKneeX = 0.68 + ease * 0.65;
-        rKneeX = 0.68 + ease * 0.65;
+        // Hold upright stillness without vertical hop or forward crouch jump
+        pelvisY = 1.11;
+        spineRotX = 0.08;
+        chestRotX = 0.05;
+        headRotZ = this.customHeadTilt ?? 0;
+        headRotX = -0.04;
+        lShoulderZ = -0.24;
+        rShoulderZ = 0.24;
+        lElbowX = -0.24;
+        rElbowX = -0.24;
+        lHipX = -0.26;
+        lHipZ = -0.07;
+        rHipX = -0.26;
+        rHipZ = 0.07;
+        lKneeX = 0.5;
+        rKneeX = 0.5;
 
         this.model.setOpacity(1 - ease);
         break;
@@ -597,7 +626,7 @@ export class GreenEntityAnimator {
     this.jawOpen = damp(
       this.jawOpen,
       jawTarget,
-      this.state === 'JUMPSCARE' ? 22 : 10,
+      this.state === 'JUMPSCARE' ? 22 : this.customJawOverride !== null ? 4.2 : 10,
       clampedDt
     );
     this.model.setJawOpen(this.jawOpen);

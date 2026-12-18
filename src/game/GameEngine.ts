@@ -33,6 +33,7 @@ export interface ActiveDirectorHooks {
     entityDistance: number;
     flickerBoost: number;
     caughtPlayer: boolean;
+    directJumpscare?: boolean;
   };
   getAI: () => GreenEntityAI;
   getDirector: () => ScareDirector;
@@ -532,22 +533,24 @@ export class GameEngine {
         <div class="menu-section-label" style="margin:0;">Switch Room / Level</div>
         <div style="display:flex; flex-wrap:wrap; gap:4px;">
           <button class="btn ${activeLvl === 0 ? 'active' : ''}" data-tm-lvl="0" style="padding:3px 6px; font-size:10px;">TEST</button>
-          <button class="btn ${activeLvl === 1 ? 'active' : ''}" data-tm-lvl="1" style="padding:3px 6px; font-size:10px;">L1</button>
-          <button class="btn ${activeLvl === 2 ? 'active' : ''}" data-tm-lvl="2" style="padding:3px 6px; font-size:10px;">L2 UNDER</button>
-          <button class="btn ${activeLvl === 3 ? 'active' : ''}" data-tm-lvl="3" style="padding:3px 6px; font-size:10px;">L3</button>
-          <button class="btn ${activeLvl === 4 ? 'active' : ''}" data-tm-lvl="4" style="padding:3px 6px; font-size:10px;">L4</button>
-          <button class="btn ${activeLvl === 5 ? 'active' : ''}" data-tm-lvl="5" style="padding:3px 6px; font-size:10px;">L5</button>
+          <button class="btn ${activeLvl === 1 ? 'active' : ''}" data-tm-lvl="1" style="padding:3px 6px; font-size:10px;">L1 OFF</button>
+          <button class="btn ${activeLvl === 2 ? 'active' : ''}" data-tm-lvl="2" style="padding:3px 6px; font-size:10px;">L2 POOL</button>
+          <button class="btn ${activeLvl === 3 ? 'active' : ''}" data-tm-lvl="3" style="padding:3px 6px; font-size:10px;">L3 MALL</button>
+          <button class="btn ${activeLvl === 4 ? 'active' : ''}" data-tm-lvl="4" style="padding:3px 6px; font-size:10px;">L4 UNDER</button>
+          <button class="btn ${activeLvl === 5 ? 'active' : ''}" data-tm-lvl="5" style="padding:3px 6px; font-size:10px;">L5 LAST</button>
           <button class="btn" id="tm-lab" style="padding:3px 6px; font-size:10px;">LAB</button>
         </div>
 
         <div class="menu-section-label" style="margin:0;">Scare & Corner Triggers</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
-          <button class="btn" data-tm-scare="CORNER_AMBUSH" style="padding:4px 5px; font-size:10px;">Corner Ambush</button>
+          <button class="btn" data-tm-scare="CORRIDOR_CHARGE" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc A: Charge</button>
+          <button class="btn" data-tm-scare="DISAPPEARING_FIGURE" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc B: Blackout</button>
+          <button class="btn" data-tm-scare="THE_HEAD_TURN" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc C: Head Turn</button>
+          <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc D: Corner</button>
           <button class="btn" data-tm-scare="CORNER_CROUCH" style="padding:4px 5px; font-size:10px;">Corner Crouch</button>
           <button class="btn" data-tm-scare="QUICK_CROSSING" style="padding:4px 5px; font-size:10px;">Quick Crossing</button>
           <button class="btn" data-tm-scare="THE_PEEKER" style="padding:4px 5px; font-size:10px;">The Peeker</button>
           <button class="btn" data-tm-scare="BEHIND_YOU" style="padding:4px 5px; font-size:10px;">Behind You</button>
-          <button class="btn" data-tm-scare="THE_FLICKER" style="padding:4px 5px; font-size:10px;">The Flicker</button>
           <button class="btn" data-tm-scare="FALSE_SAFE_ROOM" style="padding:4px 5px; font-size:10px;">False Safe</button>
           <button class="btn" id="tm-dance-stare" style="padding:4px 5px; font-size:10px;">Dance → Stare</button>
           <button class="btn danger" data-tm-scare="CHASE_INITIATION" style="grid-column:span 2; padding:4px 5px; font-size:10px;">Start Look-Back Chase</button>
@@ -578,6 +581,10 @@ export class GameEngine {
           <button class="btn" id="tm-range" style="flex:1; padding:4px 5px; font-size:10px;">Beam (R)</button>
           <button class="btn" id="tm-refill" style="flex:1; padding:4px 5px; font-size:10px;">Refill 100%</button>
           <button class="btn" id="tm-menu" style="flex:1; padding:4px 5px; font-size:10px;">MENU</button>
+        </div>
+        <div style="display:flex; gap:4px;">
+          <button class="btn" id="tm-warp-exit" style="flex:1; padding:4px 5px; font-size:10px;">Power &amp; Exit</button>
+          <button class="btn" id="tm-warp-x" style="flex:1; padding:4px 5px; font-size:10px;">Secret X</button>
         </div>
       </div>
     `;
@@ -708,6 +715,31 @@ export class GameEngine {
       e.stopPropagation();
       this.showMainMenu();
     });
+
+    panel.querySelector('#tm-warp-exit')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.currentLevel) return;
+      this.fusesCollected = this.currentLevel.definition.requiredFuses;
+      this.currentLevel.setExitUnlockedVisual(true);
+      const dest = this.currentLevel.exitPosition.clone();
+      dest.x -= 1.25;
+      this.player.spawn(dest, -Math.PI / 2);
+      this.hud.showSubtitle('DEV: Breakers powered — facing Exit Elevator.', 2000);
+    });
+
+    panel.querySelector('#tm-warp-x')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.currentLevel) return;
+      const secret = this.currentLevel.collectibles.find((c) => c.kind === 'secret_console');
+      if (!secret) {
+        this.hud.showSubtitle('No Secret Terminal X in this sector (switch to L5 LAST).', 2000);
+        return;
+      }
+      const dest = secret.position.clone();
+      dest.z += 1.35;
+      this.player.spawn(dest, 0);
+      this.hud.showSubtitle('DEV: Warped to Containment Terminal X.', 2000);
+    });
   }
 
   private cleanupLevel(): void {
@@ -820,7 +852,8 @@ export class GameEngine {
     for (const c of this.currentLevel.collectibles) {
       if (c.collected) continue;
       const dist = Math.hypot(c.position.x - px, c.position.z - pz);
-      if (dist < 2.1) {
+      const maxDist = c.kind === 'secret_console' ? 2.5 : 2.1;
+      if (dist < maxDist) {
         return { collectible: c };
       }
     }
@@ -877,6 +910,14 @@ export class GameEngine {
           c.loreTitle ?? 'Recovered Note',
           c.loreBody ?? ''
         );
+      } else if (c.kind === 'secret_console') {
+        c.collected = true;
+        this.audio.playPickup('fuse');
+        this.saveData = SaveSystem.recordNote(
+          this.saveData,
+          'SECRET: Containment Override [X]'
+        );
+        this.handleLevelWin(true);
       } else {
         c.collected = true;
         this.fusesCollected++;
@@ -884,7 +925,10 @@ export class GameEngine {
         this.audio.playPickup('fuse');
         if (this.fusesCollected >= this.currentLevel.definition.requiredFuses) {
           this.currentLevel.setExitUnlockedVisual(true);
-          this.hud.showSubtitle('EXIT UNLOCKED! Make your way to the green EXIT sign.', 3200);
+          this.hud.showSubtitle(
+            'ELEVATOR UNLOCKED! Head to the green transition door.',
+            3200
+          );
         } else {
           this.hud.showSubtitle(
             `Breaker powered (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses}).`,
@@ -902,7 +946,7 @@ export class GameEngine {
       }
     } else if (target.atExit) {
       if (this.fusesCollected >= this.currentLevel.definition.requiredFuses) {
-        this.handleLevelWin();
+        this.handleLevelWin(false);
       } else {
         this.hud.showSubtitle(
           `Exit locked — power ${
@@ -914,7 +958,7 @@ export class GameEngine {
     }
   }
 
-  private handleLevelWin(): void {
+  private handleLevelWin(isSecretEnding = false): void {
     this.mode = 'won';
     this.player.setEnabled(false);
 
@@ -923,31 +967,48 @@ export class GameEngine {
       this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
     }
 
-    const hasNext = lvlId > 0 && lvlId < LEVELS.length;
+    const nextDef = lvlId > 0 && lvlId < LEVELS.length ? LEVELS.find((l) => l.id === lvlId + 1) : undefined;
+    const hasNext = Boolean(nextDef) && !isSecretEnding;
+
+    const sectionLabel = isSecretEnding
+      ? 'ALTERNATE ENDING UNLOCKED'
+      : lvlId === 0
+      ? 'SIMULATION COMPLETE'
+      : `SECTOR ${lvlId} CLEARED`;
+
+    const titleText = isSecretEnding
+      ? 'SECRET ENDING — THE LAST DANCE'
+      : hasNext
+      ? `ELEVATOR TO SECTOR ${lvlId + 1}`
+      : lvlId === 0
+      ? 'SESSION ENDED'
+      : 'THE SURFACE';
+
+    const bodyText = isSecretEnding
+      ? 'You triggered Containment Terminal X. The backstage lights die one by one, locking the rehearsal floor forever—and ending the dance beneath the building.'
+      : hasNext && nextDef
+      ? `You restored power in ${this.currentLevel?.definition.name} and boarded the transition lift toward ${nextDef.name}. Your progress has been saved.`
+      : lvlId === 0
+      ? 'All sandbox objectives verified.'
+      : 'Main Ending — You rode the Surface Lift out of Floor 00 into cold morning air. Yet behind the closing elevator grate, two black eyes still caught the light.';
 
     const overlay = document.createElement('div');
     overlay.className = 'menu-overlay interactive';
     overlay.innerHTML = `
-      <div class="horror-subcard" style="width:min(440px,90vw); padding:26px;">
-        <div class="menu-section-label">${lvlId === 0 ? 'SIMULATION COMPLETE' : `SECTOR ${lvlId} CLEARED`}</div>
-        <div class="horror-title" style="font-size:28px;">
-          ${hasNext ? 'DESCEND DEEPER' : lvlId === 0 ? 'SESSION ENDED' : 'YOU MADE IT OUT'}
+      <div class="horror-subcard" style="width:min(480px,92vw); padding:28px;">
+        <div class="menu-section-label">${sectionLabel}</div>
+        <div class="horror-title" style="font-size:26px;">
+          ${titleText}
         </div>
-        <p class="menu-sub" style="margin:0;">
-          ${
-            hasNext
-              ? `You escaped ${this.currentLevel?.definition.name}. Your progress has been recorded.`
-              : lvlId === 0
-              ? 'All objectives verified.'
-              : 'You survived all five sectors of the facility and uncovered what happened below.'
-          }
+        <p class="menu-sub" style="margin:0; line-height:1.55;">
+          ${bodyText}
         </p>
-        <div class="menu-actions" style="margin-top:6px;">
+        <div class="menu-actions" style="margin-top:10px;">
           ${
-            hasNext
-              ? `<button class="horror-btn primary" id="next-lvl-btn"><span>PROCEED TO SECTOR ${
+            hasNext && nextDef
+              ? `<button class="horror-btn primary" id="next-lvl-btn"><span>CONTINUE TO SECTOR ${
                   lvlId + 1
-                }</span></button>`
+                } — ${nextDef.name}</span></button>`
               : ''
           }
           <button class="horror-btn" id="menu-btn"><span>MAIN MENU</span></button>
@@ -1111,15 +1172,16 @@ export class GameEngine {
     });
   }
 
-  private handleCaught(): void {
+  private handleCaught(directJumpscare = false): void {
     this.damageInvulnTimer = 2.6;
-    this.player.health = Math.max(0, this.player.health - 1);
-
-    if (this.player.health > 0) {
-      this.hud.triggerScareFlash(320);
-      this.audio.playScareSting(true);
-      this.hud.showSubtitle('IT GRAZED YOU — RUN!', 2200);
-      return;
+    if (!directJumpscare) {
+      this.player.health = Math.max(0, this.player.health - 1);
+      if (this.player.health > 0) {
+        this.hud.triggerScareFlash(320);
+        this.audio.playScareSting(true);
+        this.hud.showSubtitle('IT GRAZED YOU — RUN!', 2200);
+        return;
+      }
     }
 
     this.startFullScreenJumpscare();
@@ -1206,6 +1268,7 @@ export class GameEngine {
       let flickerBoost = 0;
       let entityDistance = 99;
       let caught = false;
+      let directJumpscare = false;
       let isDancing = false;
       let isStaring = false;
 
@@ -1226,6 +1289,7 @@ export class GameEngine {
           entityDistance = res.entityDistance;
           flickerBoost = res.flickerBoost;
           caught = res.caughtPlayer;
+          directJumpscare = Boolean(res.directJumpscare);
         }
 
         const animState = ai.animator.getState();
@@ -1254,10 +1318,12 @@ export class GameEngine {
         isStaring
       );
 
-      if (this.damageInvulnTimer > 0) {
+      if (directJumpscare) {
+        this.handleCaught(true);
+      } else if (this.damageInvulnTimer > 0) {
         this.damageInvulnTimer -= dt;
       } else if (caught) {
-        this.handleCaught();
+        this.handleCaught(false);
       }
 
       const target = this.findNearbyInteractable();
@@ -1268,6 +1334,8 @@ export class GameEngine {
           prompt = '[E] Pick up Security Keycard';
         else if (target.collectible.kind === 'lore')
           prompt = `[E] Read ${target.collectible.loreTitle ?? 'Document'}`;
+        else if (target.collectible.kind === 'secret_console')
+          prompt = '[E] Override Containment Lock (Secret)';
         else prompt = '[E] Activate Power Breaker';
       } else if (target.lockedDoor) {
         prompt = this.hasKeycard
@@ -1276,7 +1344,7 @@ export class GameEngine {
       } else if (target.atExit) {
         prompt =
           this.fusesCollected >= this.currentLevel.definition.requiredFuses
-            ? '[E] Escape Sector'
+            ? `[E] Board ${this.currentLevel.definition.nextSectorLabel ?? 'Exit Lift'}`
             : `EXIT LOCKED (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses} Breakers)`;
       }
 

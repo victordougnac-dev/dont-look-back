@@ -727,3 +727,75 @@ body {
   opacity: 1;
   transition: opacity 1.7s ease-out;
 }
+
+.intro-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, #eef6df 0%, #c8ddae 45%, #ffffff 100%);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.intro-title-creepy {
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #dcd9c4;
+  text-shadow:
+    0 0 32px rgba(0, 0, 0, 1),
+    0 0 10px rgba(72, 16, 12, 0.55),
+    2px 2px 0 rgba(28, 6, 6, 0.72);
+  filter: contrast(1.18);
+}
+
+@keyframes creepyDriftA {
+  0%, 100% { transform: translate(0px, 0px) rotate(-0.6deg); }
+  50% { transform: translate(-1.5px, 1.5px) rotate(0.4deg); }
+}
+
+@keyframes creepyDriftB {
+  0%, 100% { transform: translateY(-4px) rotate(-1.2deg) scaleY(1.04); }
+  50% { transform: translateY(-1px) rotate(0.7deg) scaleY(0.98); }
+}
+
+.intro-title-creepy .t-drift-a {
+  animation: creepyDriftA 3.1s ease-in-out infinite;
+}
+
+.intro-title-creepy .t-drift-b {
+  animation: creepyDriftB 2.7s ease-in-out infinite;
+}
+
+.intro-title-creepy .t-drift-c {
+  animation: creepyDriftA 2.3s ease-in-out infinite reverse;
+}
+
+.intro-title-creepy .t-drift-d {
+  animation: creepyDriftB 2.9s ease-in-out infinite reverse;
+}
+
+/* Full-screen blackout & light flash for Encounter B / C */
+.hud-blackout {
+  position: fixed;
+  inset: 0;
+  background: #000000;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.hud-blackout.active {
+  opacity: 1;
+}
+
+.hud-lightflash {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, rgba(235, 245, 218, 0.92), rgba(190, 215, 165, 0.75));
+  opacity: 0;
+  pointer-events: none;
+  z-index: 31;
+}
+
+.hud-lightflash.active {
+  opacity: 1;
+}

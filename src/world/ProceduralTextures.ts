@@ -533,7 +533,7 @@ export class ProceduralTextures {
     ctx.font = 'bold 24px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(label, 128, 56);
+    ctx.fillText(label, 128, 56, 228);
 
     // Grime smudge
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -585,6 +585,127 @@ export class ProceduralTextures {
     }
 
     const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  static getPoolTileTexture(tintHex: number, isWall = false): THREE.CanvasTexture {
+    const key = `pool-tile-${tintHex}-${isWall ? 'w' : 'f'}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(256);
+    const rand = mulberry32(tintHex ^ (isWall ? 0x243f6a88 : 0x85a308d3));
+    const color = new THREE.Color(tintHex);
+    const r = Math.round(color.r * 255);
+    const g = Math.round(color.g * 255);
+    const b = Math.round(color.b * 255);
+
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(0, 0, 256, 256);
+
+    const tile = isWall ? 32 : 32;
+    for (let ty = 0; ty < 256; ty += tile) {
+      for (let tx = 0; tx < 256; tx += tile) {
+        const delta = (rand() - 0.5) * 18;
+        ctx.fillStyle = `rgba(${delta > 0 ? 255 : 0},${delta > 0 ? 255 : 0},${delta > 0 ? 255 : 0},${Math.abs(delta) / 255})`;
+        ctx.fillRect(tx + 1, ty + 1, tile - 2, tile - 2);
+      }
+    }
+
+    // Crisp recessed pool grout lines
+    ctx.strokeStyle = 'rgba(18, 36, 40, 0.52)';
+    ctx.lineWidth = 2;
+    for (let p = 0; p <= 256; p += tile) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, 256);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(256, p);
+      ctx.stroke();
+    }
+
+    // Subtle damp waterline & mineral streaking
+    for (let i = 0; i < 10; i++) {
+      const x = rand() * 256;
+      const y = isWall ? 160 + rand() * 90 : rand() * 256;
+      ctx.fillStyle = `rgba(38, 86, 82, ${0.07 + rand() * 0.09})`;
+      ctx.fillRect(x, y, 8 + rand() * 26, 4 + rand() * 18);
+    }
+
+    if (isWall) {
+      const botGrad = ctx.createLinearGradient(0, 180, 0, 256);
+      botGrad.addColorStop(0, 'rgba(0,0,0,0)');
+      botGrad.addColorStop(1, 'rgba(6,24,26,0.58)');
+      ctx.fillStyle = botGrad;
+      ctx.fillRect(0, 180, 256, 76);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = isWall ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  static getMallTerrazzoTexture(tintHex: number): THREE.CanvasTexture {
+    const key = `mall-terrazzo-${tintHex}`;
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(256);
+    const rand = mulberry32(tintHex ^ 0x6a09e667);
+    const color = new THREE.Color(tintHex);
+    const r = Math.round(color.r * 255);
+    const g = Math.round(color.g * 255);
+    const b = Math.round(color.b * 255);
+
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Checkerboard terrazzo concourse slab pattern
+    const slab = 64;
+    for (let ty = 0; ty < 256; ty += slab) {
+      for (let tx = 0; tx < 256; tx += slab) {
+        const alt = ((tx / slab + ty / slab) % 2) === 0;
+        ctx.fillStyle = alt ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.09)';
+        ctx.fillRect(tx, ty, slab, slab);
+      }
+    }
+
+    // Terrazzo mineral flecks
+    const flecks = ['rgba(235,230,220,0.18)', 'rgba(65,55,58,0.22)', 'rgba(130,108,96,0.16)'];
+    for (let i = 0; i < 420; i++) {
+      ctx.fillStyle = flecks[i % flecks.length];
+      ctx.fillRect(rand() * 256, rand() * 256, 1.5 + rand() * 2.5, 1.5 + rand() * 2.5);
+    }
+
+    // Dark mall tile seams & dust smudges
+    ctx.strokeStyle = 'rgba(0,0,0,0.36)';
+    ctx.lineWidth = 2;
+    for (let p = 0; p <= 256; p += slab) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, 256);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(256, p);
+      ctx.stroke();
+    }
+
+    for (let i = 0; i < 18; i++) {
+      ctx.fillStyle = `rgba(10, 10, 12, ${0.06 + rand() * 0.08})`;
+      ctx.fillRect(rand() * 240, rand() * 240, 10 + rand() * 24, 2 + rand() * 6);
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
     this.cache.set(key, tex);
     return tex;
