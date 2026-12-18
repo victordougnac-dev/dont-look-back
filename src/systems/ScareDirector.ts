@@ -140,9 +140,9 @@ export class ScareDirector {
         .addScaledVector(player.forward, type === 'BEHIND_YOU' ? -4.2 : 5.2);
       fallbackPos.y = 0;
       this.level.resolveCircleCollision(fallbackPos, 0.45);
-      const anim =
+      const anim: import('../types').EntityAnimState =
         type === 'SUDDEN_CLOSE'
-          ? 'SCARE'
+          ? 'JUMPSCARE'
           : type === 'DISTANT_OBSERVATION'
           ? 'DANCE'
           : type === 'CORNER_CROUCH'
@@ -420,7 +420,7 @@ export class ScareDirector {
       case 'QUICK_CROSSING': {
         const pair = this.findCrossingPair(player);
         if (!pair) return false;
-        this.spawnScripted(pair.start, pair.end, 'SPRINT');
+        this.spawnScripted(pair.start, pair.end, 'ALIEN_RUN');
         this.activeScare = {
           type,
           elapsed: 0,
@@ -437,7 +437,7 @@ export class ScareDirector {
       case 'THE_PEEKER': {
         const pos = this.findPeekerSpot(player);
         if (!pos) return false;
-        this.spawnScripted(pos, player.position, 'IDLE');
+        this.spawnScripted(pos, player.position, 'HEAD_TILT');
         this.activeScare = {
           type,
           elapsed: 0,
@@ -485,7 +485,7 @@ export class ScareDirector {
       case 'BEHIND_YOU': {
         const pos = this.findBehindPlayerSpot(player, 3.8, 7.5);
         if (!pos) return false;
-        this.spawnScripted(pos, player.position, 'IDLE');
+        this.spawnScripted(pos, player.position, 'STARE');
         this.activeScare = {
           type,
           elapsed: 0,
@@ -541,7 +541,7 @@ export class ScareDirector {
         const pos = this.findVisibleWalkableAhead(player, 3.2, 5.2, true);
         if (!pos) return false;
         this.audio.playPreJumpscareCue();
-        this.spawnScripted(pos, player.position, 'SCARE');
+        this.spawnScripted(pos, player.position, 'JUMPSCARE');
         this.activeScare = {
           type,
           elapsed: 0,
@@ -575,7 +575,7 @@ export class ScareDirector {
   private spawnScripted(
     pos: THREE.Vector3,
     lookAt: THREE.Vector3,
-    anim: 'IDLE' | 'SNEAK' | 'DANCE' | 'SPRINT' | 'SCARE'
+    anim: import('../types').EntityAnimState
   ): void {
     this.ai.isScriptedOverride = true;
     this.ai.position.copy(pos);
@@ -632,11 +632,10 @@ export class ScareDirector {
           camera.position.x - this.ai.position.x,
           camera.position.z - this.ai.position.z
         );
-        // Triggers the instant player turns the corner and sees it!
         if (!scare.triggeredPeak && hasLOS && playerLooking && distToPlayer < 7.5) {
           scare.triggeredPeak = true;
           scare.elapsed = Math.max(scare.elapsed, scare.duration - 1.35);
-          this.ai.animator.setState('SCARE');
+          this.ai.animator.setState('JUMPSCARE');
           this.audio.playScareSting(true);
           this.hud.triggerScareFlash(220);
           flashlight.triggerEventFlicker(0.85, 0.85);
@@ -655,7 +654,7 @@ export class ScareDirector {
           scare.triggeredPeak = true;
           scare.elapsed = Math.max(scare.elapsed, scare.duration - 1.5);
           this.audio.playScareSting(false);
-          this.ai.animator.setState('IDLE');
+          this.ai.animator.setState('STARE');
         } else if (
           (scare.triggeredPeak && scare.elapsed > scare.duration - 0.6) ||
           distToPlayer < 3.1
@@ -667,10 +666,21 @@ export class ScareDirector {
 
       case 'DISTANT_SILHOUETTE':
       case 'DISTANT_OBSERVATION': {
-        this.ai.yaw = Math.atan2(
-          camera.position.x - this.ai.position.x,
-          camera.position.z - this.ai.position.z
-        );
+        // Freeze mid-dance into THE STARE when player looks straight at it!
+        if (
+          scare.type === 'DISTANT_OBSERVATION' &&
+          !scare.triggeredPeak &&
+          playerLooking &&
+          hasLOS &&
+          scare.elapsed > 0.7
+        ) {
+          scare.triggeredPeak = true;
+          this.ai.animator.setState('STARE', true);
+          this.audio.playStareSound();
+        }
+        if (this.ai.animator.getState() === 'STARE') {
+          this.ai.updateNeckStareAngle(player.position);
+        }
         if (distToPlayer < 5.5 || scare.elapsed > scare.duration - 0.65) {
           this.ai.animator.setState('DISAPPEAR');
         }
@@ -678,16 +688,13 @@ export class ScareDirector {
       }
 
       case 'BEHIND_YOU': {
-        this.ai.yaw = Math.atan2(
-          camera.position.x - this.ai.position.x,
-          camera.position.z - this.ai.position.z
-        );
+        this.ai.updateNeckStareAngle(player.position);
         if (playerLooking && !scare.triggeredPeak) {
           scare.triggeredPeak = true;
           this.audio.playScareSting(true);
           this.hud.triggerScareFlash(180);
           if (this.level.definition.id >= 4 && Math.random() < 0.45) {
-            this.ai.animator.setState('SCARE');
+            this.ai.animator.setState('JUMPSCARE');
           } else {
             this.ai.animator.setState('DISAPPEAR');
           }

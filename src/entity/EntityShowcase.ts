@@ -77,8 +77,8 @@ export class EntityShowcase {
       map: wallTex,
       roughness: 0.9,
     });
-    const backWall = new THREE.Mesh(new THREE.BoxGeometry(10, 3.6, 0.3), wallMat);
-    backWall.position.set(0, 1.8, -2.5);
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(12, 3.6, 0.3), wallMat);
+    backWall.position.set(0, 1.8, -5.5);
     this.scene.add(backWall);
 
     // Overhead flickering fluorescent fixture
@@ -113,13 +113,23 @@ export class EntityShowcase {
   }
 
   private buildUI(uiRoot: HTMLElement, onExit?: () => void): void {
-    const states: EntityAnimState[] = ['IDLE', 'SNEAK', 'DANCE', 'SPRINT', 'DISAPPEAR', 'SCARE'];
+    const states: EntityAnimState[] = [
+      'IDLE',
+      'DANCE',
+      'STARE',
+      'HEAD_TILT',
+      'SNEAK',
+      'ALIEN_RUN',
+      'CHASE',
+      'DISAPPEAR',
+      'JUMPSCARE',
+    ];
 
     uiRoot.innerHTML = `
       <div class="vignette"></div>
       <div class="panel showcase-header interactive">
         <h2>THE GREEN ENTITY — LAB</h2>
-        <p>Drag to orbit • Scroll to zoom • Click buttons to inspect proportions, glossy pupil-less eyes, jaw opening, and animation blending.</p>
+        <p>Drag to orbit • Scroll to zoom • Inspect all 9 animation states, neck-only STARE rotation, and zero torso clipping from every angle.</p>
       </div>
       <div class="panel showcase-bar interactive">
         ${states
@@ -128,8 +138,10 @@ export class EntityShowcase {
               `<button class="btn ${i === 0 ? 'active' : ''}" data-anim="${s}">${s}</button>`
           )
           .join('')}
+        <button class="btn" data-cam="front">FRONT</button>
+        <button class="btn" data-cam="side">SIDE</button>
+        <button class="btn" data-cam="back">BACK</button>
         <button class="btn" data-cam="face">CLOSE-UP FACE</button>
-        <button class="btn" data-cam="full">FULL BODY</button>
         ${onExit ? `<button class="btn danger" id="exit-showcase">BACK TO MENU</button>` : ''}
       </div>
     `;
@@ -138,8 +150,9 @@ export class EntityShowcase {
     animButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const anim = btn.dataset.anim as EntityAnimState;
+        const wasDance = this.animator.getState() === 'DANCE';
         this.animator.resetDisappear();
-        this.animator.setState(anim);
+        this.animator.setState(anim, anim === 'STARE' && wasDance);
         animButtons.forEach((b) => b.classList.toggle('active', b === btn));
       });
     });
@@ -150,10 +163,22 @@ export class EntityShowcase {
       this.orbitYaw = 0.08;
     });
 
-    uiRoot.querySelector('[data-cam="full"]')?.addEventListener('click', () => {
+    uiRoot.querySelector('[data-cam="front"]')?.addEventListener('click', () => {
       this.orbitDist = 3.2;
       this.orbitHeight = 1.35;
-      this.orbitYaw = 0.25;
+      this.orbitYaw = 0.12;
+    });
+
+    uiRoot.querySelector('[data-cam="side"]')?.addEventListener('click', () => {
+      this.orbitDist = 3.2;
+      this.orbitHeight = 1.35;
+      this.orbitYaw = Math.PI / 2;
+    });
+
+    uiRoot.querySelector('[data-cam="back"]')?.addEventListener('click', () => {
+      this.orbitDist = 3.2;
+      this.orbitHeight = 1.35;
+      this.orbitYaw = Math.PI;
     });
 
     if (onExit) {
@@ -228,6 +253,10 @@ export class EntityShowcase {
     // Aim flashlight from camera toward entity
     this.flashlight.position.copy(this.camera.position);
     this.flashlightTarget.position.set(0, lookY, 0);
+
+    if (this.animator.getState() === 'STARE') {
+      this.animator.setStareTargetAngle(Math.atan2(this.camera.position.x, this.camera.position.z));
+    }
 
     this.animator.update(dt, this.camera.position);
     this.renderer.render(this.scene, this.camera);

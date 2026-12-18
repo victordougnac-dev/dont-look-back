@@ -177,6 +177,9 @@ export class GameEngine {
     this.mode = 'menu';
     this.isTestModeSession = false;
     this.player.setEnabled(false);
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
 
     const completedCount = this.saveData.completedLevels.length;
     const notesCount = this.saveData.discoveredNotes.length;
@@ -402,8 +405,11 @@ export class GameEngine {
           <button class="btn active" data-tm-anim="AUTO" style="padding:3px 6px; font-size:10px;">AUTO AI</button>
           <button class="btn" data-tm-anim="IDLE" style="padding:3px 6px; font-size:10px;">IDLE</button>
           <button class="btn" data-tm-anim="DANCE" style="padding:3px 6px; font-size:10px;">DANCE</button>
-          <button class="btn" data-tm-anim="SPRINT" style="padding:3px 6px; font-size:10px;">SPRINT</button>
-          <button class="btn" data-tm-anim="SCARE" style="padding:3px 6px; font-size:10px;">SCARE</button>
+          <button class="btn" data-tm-anim="STARE" style="padding:3px 6px; font-size:10px;">STARE</button>
+          <button class="btn" data-tm-anim="HEAD_TILT" style="padding:3px 6px; font-size:10px;">TILT</button>
+          <button class="btn" data-tm-anim="SNEAK" style="padding:3px 6px; font-size:10px;">SNEAK</button>
+          <button class="btn" data-tm-anim="ALIEN_RUN" style="padding:3px 6px; font-size:10px;">RUN</button>
+          <button class="btn" data-tm-anim="JUMPSCARE" style="padding:3px 6px; font-size:10px;">SCARE</button>
         </div>
         <div style="display:flex; gap:4px;">
           <button class="btn" id="tm-refill" style="flex:1; padding:4px 6px; font-size:10px;">Refill 100%</button>
@@ -458,21 +464,29 @@ export class GameEngine {
           ai.setState('PATROL');
         } else {
           const anim = val as EntityAnimState;
+          const freezeArms = anim === 'STARE' && ai.animator.getState() === 'DANCE';
           this.manualAnimOverride = anim;
           ai.isScriptedOverride = true;
           ai.model.setOpacity(1);
           ai.animator.resetDisappear();
-          const pos = this.lastSnapshot.position
-            .clone()
-            .addScaledVector(this.lastSnapshot.forward, 4.2);
-          pos.y = 0;
-          this.currentLevel.resolveCircleCollision(pos, 0.45);
-          ai.position.copy(pos);
-          ai.yaw = Math.atan2(
-            this.lastSnapshot.position.x - pos.x,
-            this.lastSnapshot.position.z - pos.z
-          );
-          ai.animator.setState(anim);
+          if (!freezeArms) {
+            const pos = this.lastSnapshot.position
+              .clone()
+              .addScaledVector(this.lastSnapshot.forward, 4.2);
+            pos.y = 0;
+            this.currentLevel.resolveCircleCollision(pos, 0.45);
+            ai.position.copy(pos);
+            if (anim !== 'STARE') {
+              ai.yaw = Math.atan2(
+                this.lastSnapshot.position.x - pos.x,
+                this.lastSnapshot.position.z - pos.z
+              );
+            }
+          }
+          if (anim === 'STARE') {
+            ai.updateNeckStareAngle(this.lastSnapshot.position);
+          }
+          ai.animator.setState(anim, freezeArms);
         }
       });
     });
@@ -748,7 +762,7 @@ export class GameEngine {
     ai.isScriptedOverride = true;
     ai.model.setOpacity(1);
     ai.animator.resetDisappear();
-    ai.animator.setState('SCARE');
+    ai.animator.setState('JUMPSCARE');
 
     // Dedicated close-up scare light so face, glossy black eyes & jagged teeth fill the frame cleanly
     this.jumpscareLight = new THREE.PointLight(0xd9f2c2, 18, 4.5, 1.0);
@@ -926,6 +940,8 @@ export class GameEngine {
       let flickerBoost = 0;
       let entityDistance = 99;
       let caught = false;
+      let isDancing = false;
+      let isStaring = false;
 
       if (this.directorHooks) {
         const ai = this.directorHooks.getAI();
@@ -946,6 +962,10 @@ export class GameEngine {
           caught = res.caughtPlayer;
         }
 
+        const animState = ai.animator.getState();
+        isDancing = animState === 'DANCE';
+        isStaring = animState === 'STARE';
+
         if (ai.justVanishedQuietly) {
           ai.justVanishedQuietly = false;
           this.quietAfterDisappearTimer = 4.2;
@@ -958,7 +978,9 @@ export class GameEngine {
         this.pacing,
         entityDistance,
         this.quietAfterDisappearTimer > 0,
-        dt
+        dt,
+        isDancing,
+        isStaring
       );
 
       if (this.damageInvulnTimer > 0) {

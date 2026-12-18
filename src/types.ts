@@ -6,11 +6,14 @@ export type HorrorPacingState = 'EXPLORATION' | 'STALKING' | 'CHASE';
 
 export type EntityAnimState =
   | 'IDLE'
-  | 'SNEAK'
   | 'DANCE'
-  | 'SPRINT'
+  | 'STARE'
+  | 'HEAD_TILT'
+  | 'SNEAK'
+  | 'ALIEN_RUN'
+  | 'CHASE'
   | 'DISAPPEAR'
-  | 'SCARE';
+  | 'JUMPSCARE';
 
 export type EntityAIState =
   | 'IDLE'

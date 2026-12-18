@@ -209,6 +209,7 @@ export class GreenEntityModel {
 
     const neck = new THREE.Group();
     neck.position.set(0, 0.28, 0.012);
+    neck.rotation.order = 'YXZ';
     chest.add(neck);
 
     const neckMesh = new THREE.Mesh(
@@ -220,6 +221,7 @@ export class GreenEntityModel {
 
     const head = new THREE.Group();
     head.position.set(0, 0.135, 0.015);
+    head.rotation.order = 'YXZ';
     neck.add(head);
 
     const skullMesh = new THREE.Mesh(createDeformedSkullGeometry(), skinMaterial);
@@ -291,7 +293,6 @@ export class GreenEntityModel {
     mouthCavity.position.set(0, 0.013, 0.078);
     head.add(mouthCavity);
 
-    // Subtle dark red upper gum/lip lining
     const upperGum = new THREE.Mesh(
       new THREE.TorusGeometry(0.075, 0.0065, 6, 14, Math.PI),
       darkRedGumMat
@@ -310,7 +311,6 @@ export class GreenEntityModel {
     upperSmile.scale.set(1.18, 0.44, 0.65);
     head.add(upperSmile);
 
-    // Sharp irregular upper teeth
     const toothGeo = new THREE.ConeGeometry(0.005, 0.02, 4);
     for (let i = -6; i <= 6; i++) {
       const angle = (i / 6.2) * 1.12;
@@ -326,7 +326,6 @@ export class GreenEntityModel {
       head.add(tooth);
     }
 
-    // Articulated Lower Jaw (Normal fixed smile -> Jumpscare wide open maw)
     const jawPivot = new THREE.Group();
     jawPivot.position.set(0, 0.012, 0.042);
     head.add(jawPivot);
@@ -367,7 +366,6 @@ export class GreenEntityModel {
     lowerSmileLip.scale.set(1.13, 0.36, 0.65);
     jawPivot.add(lowerSmileLip);
 
-    // Sharp irregular lower teeth
     for (let i = -5; i <= 5; i++) {
       const angle = (i / 5.2) * 1.04;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
@@ -380,10 +378,12 @@ export class GreenEntityModel {
       jawPivot.add(tooth);
     }
 
-    // Ultra-long arms with bony hands & 4 articulated spindly fingers
+    // Ultra-long arms with proper shoulder clearance and ZYX rotation order so abduction/flexion stay clean
     const buildArm = (side: -1 | 1): ArmRig => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.175, 0.255, 0);
+      // Slightly wider shoulder offset (0.195m) clears the 0.152m ribcage reliably
+      shoulder.position.set(side * 0.195, 0.258, 0);
+      shoulder.rotation.order = 'ZYX';
       chest.add(shoulder);
 
       const shoulderJoint = new THREE.Mesh(
@@ -401,6 +401,7 @@ export class GreenEntityModel {
 
       const elbow = new THREE.Group();
       elbow.position.set(0, -upperArmLen, 0);
+      elbow.rotation.order = 'ZYX';
       shoulder.add(elbow);
 
       const elbowJoint = new THREE.Mesh(
@@ -418,6 +419,7 @@ export class GreenEntityModel {
 
       const wrist = new THREE.Group();
       wrist.position.set(0, -forearmLen, 0);
+      wrist.rotation.order = 'ZYX';
       elbow.add(wrist);
 
       const palm = new THREE.Mesh(
@@ -443,7 +445,6 @@ export class GreenEntityModel {
         } else {
           fingerGroup.rotation.z = (f - 1) * side * 0.09;
         }
-        // Two-segment creepy finger for hooked silhouette
         const seg1 = new THREE.Mesh(
           createTaperedLimb(0.0075, 0.005, fingerLengths[f] * 0.58, 5),
           skinMaterial
@@ -471,7 +472,8 @@ export class GreenEntityModel {
 
     const buildLeg = (side: -1 | 1): LegRig => {
       const hip = new THREE.Group();
-      hip.position.set(side * 0.095, -0.03, 0);
+      hip.position.set(side * 0.11, -0.03, 0);
+      hip.rotation.order = 'ZYX';
       pelvis.add(hip);
 
       const thighLen = 0.62;

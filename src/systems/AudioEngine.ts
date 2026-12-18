@@ -13,6 +13,7 @@ export class AudioEngine {
 
   private started = false;
   private ambientClankTimer = 9;
+  private danceBeatTimer = 0;
   muted = false;
   masterVolume = 0.78;
   musicVolume = 0.75;
@@ -122,7 +123,9 @@ export class AudioEngine {
     pacing: HorrorPacingState,
     entityDistance: number,
     quietAfterDisappear = false,
-    dt = 0.016
+    dt = 0.016,
+    isDancing = false,
+    isStaring = false
   ): void {
     if (
       !this.ctx ||
@@ -141,11 +144,11 @@ export class AudioEngine {
     let tensionVol = prox * 0.05;
     let tensionFreq = 131;
 
-    if (quietAfterDisappear) {
-      // Unsettling false-safety silence after entity vanishes mid-chase!
-      filterFreq = 88;
-      droneVol = 0.055;
-      tensionVol = 0.005;
+    if (quietAfterDisappear || isStaring) {
+      // Quiet eerie silence drop after disappearance or during THE STARE
+      filterFreq = isStaring ? 96 : 88;
+      droneVol = isStaring ? 0.065 : 0.055;
+      tensionVol = isStaring ? 0.025 : 0.005;
     } else if (pacing === 'STALKING') {
       filterFreq = 250 + prox * 250;
       droneVol = 0.18 + prox * 0.11;
@@ -163,14 +166,75 @@ export class AudioEngine {
     this.tensionGain.gain.setTargetAtTime(tensionVol, now, 0.2);
     this.tensionOsc.frequency.setTargetAtTime(tensionFreq, now, 0.35);
 
+    // Sync subtle rhythmic eerie music pulse with DANCE animation
+    if (isDancing && !isStaring && entityDistance < 22) {
+      this.danceBeatTimer -= dt;
+      if (this.danceBeatTimer <= 0) {
+        this.danceBeatTimer = 0.383; // matches 4.6s / 12 beats dance cadence!
+        this.playDancePulse(entityDistance);
+      }
+    }
+
     // Distant environmental building clanks / pipe groans
     this.ambientClankTimer -= dt;
     if (this.ambientClankTimer <= 0) {
       this.ambientClankTimer = 11 + Math.random() * 14;
-      if (pacing !== 'CHASE') {
+      if (pacing !== 'CHASE' && !isStaring) {
         this.playDistantIndustrialGroan();
       }
     }
+  }
+
+  private playDancePulse(distance: number): void {
+    if (!this.ctx || !this.musicGain || this.muted) return;
+    const atten = Math.max(0.05, 1 - distance / 22);
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    const notes = [293.66, 311.13, 392.0, 277.18];
+    const f = notes[Math.floor(now * 2.6) % notes.length];
+    osc.frequency.setValueAtTime(f, now);
+    gain.gain.setValueAtTime(0.032 * atten, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    osc.connect(gain);
+    gain.connect(this.musicGain);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  playStareSound(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    // Subtle neck-turn creak/breath
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(620, now);
+    filter.Q.value = 3.5;
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.06, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    src.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(this.sfxGain);
+    src.start(now, 0, 0.38);
+
+    // Low unsettling stare hum
+    const osc = this.ctx.createOscillator();
+    const oGain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(84, now);
+    osc.frequency.linearRampToValueAtTime(76, now + 1.4);
+    oGain.gain.setValueAtTime(0.001, now);
+    oGain.gain.linearRampToValueAtTime(0.11, now + 0.18);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+    osc.connect(oGain);
+    oGain.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 1.55);
   }
 
   private playDistantIndustrialGroan(): void {
