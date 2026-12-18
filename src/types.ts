@@ -150,10 +150,13 @@ export interface PlayerSnapshot {
 
 export interface GameSaveData {
   highestUnlockedLevel: number;
+  currentSector: number;
   completedLevels: number[];
   discoveredNotes: string[];
   masterVolume: number;
   musicVolume: number;
   sfxVolume: number;
+  introSeen: boolean;
+  hasStartedGame: boolean;
 }
 

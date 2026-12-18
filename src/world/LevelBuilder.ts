@@ -7,8 +7,56 @@ import {
   LevelDefinition,
   PropCollider,
 } from '../types';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ProceduralTextures } from './ProceduralTextures';
 import { PropBuilder } from './PropBuilder';
+
+/**
+ * Merges static prop meshes grouped by material into single draw calls
+ * so large expanded sectors remain fast on low-end Chromebooks.
+ */
+function mergeStaticGroupByMaterial(
+  source: THREE.Group,
+  target: THREE.Group,
+  enableShadows: boolean
+): void {
+  source.updateMatrixWorld(true);
+  const buckets = new Map<THREE.Material, THREE.BufferGeometry[]>();
+
+  source.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (Array.isArray(obj.material)) return;
+    const raw = obj.geometry;
+    if (!raw) return;
+    const g = raw.index ? raw.toNonIndexed() : raw.clone();
+    g.applyMatrix4(obj.matrixWorld);
+    // Ensure consistent attributes (position, normal, uv) across all merged geometries
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    if (!g.getAttribute('uv')) {
+      const count = g.getAttribute('position').count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+        g.deleteAttribute(key);
+      }
+    }
+    const list = buckets.get(obj.material) ?? [];
+    list.push(g);
+    buckets.set(obj.material, list);
+  });
+
+  buckets.forEach((geoms, mat) => {
+    if (geoms.length === 0) return;
+    const merged = mergeGeometries(geoms, false);
+    for (const g of geoms) g.dispose();
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.receiveShadow = enableShadows;
+    mesh.castShadow = enableShadows;
+    target.add(mesh);
+  });
+}
 
 export interface LockedDoorRef {
   gx: number;
@@ -265,6 +313,7 @@ export function buildLevel(
     roughness: 0.8,
   });
 
+  const staticPropGroup = new THREE.Group();
   let collectIdx = 0;
   let loreIdx = 0;
   let roomNum = 101 + definition.id * 100;
@@ -319,24 +368,24 @@ export function buildLevel(
           worldPos.z + wallFacing.dz * (cellSize * 0.48)
         );
         if (hash === 3) {
-          propBuilder.buildElectricalPanel(group, wallEdge, wallFacing.rotY);
+          propBuilder.buildElectricalPanel(staticPropGroup, wallEdge, wallFacing.rotY);
         } else if (hash === 7) {
           propBuilder.buildWallSign(
-            group,
+            staticPropGroup,
             wallEdge,
             wallFacing.rotY,
             `${definition.sectorCode} • RM ${roomNum++}`,
             '#9c7a32'
           );
-        } else if (hash === 13) {
-          propBuilder.buildScatteredFloorPapers(group, worldPos);
+        } else if (hash === 13 && quality !== 'low') {
+          propBuilder.buildScatteredFloorPapers(staticPropGroup, worldPos);
         } else if (hash === 19 && quality !== 'low') {
           const shelfPos = new THREE.Vector3(
             worldPos.x + wallFacing.dx * (cellSize * 0.34),
             0,
             worldPos.z + wallFacing.dz * (cellSize * 0.34)
           );
-          propBuilder.buildShelfUnit(group, propColliders, shelfPos, wallFacing.rotY);
+          propBuilder.buildShelfUnit(staticPropGroup, propColliders, shelfPos, wallFacing.rotY);
         }
       }
 
@@ -344,7 +393,7 @@ export function buildLevel(
         spawnPosition = worldPos.clone();
         if (wallFacing) {
           propBuilder.buildWallSign(
-            group,
+            staticPropGroup,
             new THREE.Vector3(
               worldPos.x + wallFacing.dx * (cellSize * 0.48),
               0,
@@ -367,10 +416,10 @@ export function buildLevel(
         );
         patch.rotation.x = -Math.PI / 2;
         patch.position.set(worldPos.x, 0.008, worldPos.z);
-        group.add(patch);
+        staticPropGroup.add(patch);
         if (wallFacing && (gx + gz) % 2 === 0) {
           propBuilder.buildWallSign(
-            group,
+            staticPropGroup,
             new THREE.Vector3(
               worldPos.x + wallFacing.dx * (cellSize * 0.48),
               0,
@@ -391,14 +440,14 @@ export function buildLevel(
             )
           : new THREE.Vector3(0, 0, 0);
         propBuilder.buildGenerator(
-          group,
+          staticPropGroup,
           propColliders,
           worldPos.clone().add(offset),
           wallFacing?.rotY ?? 0
         );
         if (wallFacing) {
           propBuilder.buildWallSign(
-            group,
+            staticPropGroup,
             new THREE.Vector3(
               worldPos.x + wallFacing.dx * (cellSize * 0.48),
               0,
@@ -419,14 +468,14 @@ export function buildLevel(
             )
           : new THREE.Vector3(0, 0, 0);
         propBuilder.buildSecurityDesk(
-          group,
+          staticPropGroup,
           propColliders,
           worldPos.clone().add(offset),
           wallFacing?.rotY ?? 0
         );
         if (wallFacing) {
           propBuilder.buildWallSign(
-            group,
+            staticPropGroup,
             new THREE.Vector3(
               worldPos.x + wallFacing.dx * (cellSize * 0.48),
               0,
@@ -448,7 +497,7 @@ export function buildLevel(
           : new THREE.Vector3(0, 0, 0);
         if ((gx + gz) % 2 === 0) {
           propBuilder.buildDeskStation(
-            group,
+            staticPropGroup,
             propColliders,
             worldPos.clone().add(offset),
             wallFacing?.rotY ?? 0,
@@ -456,7 +505,7 @@ export function buildLevel(
           );
         } else {
           propBuilder.buildShelfUnit(
-            group,
+            staticPropGroup,
             propColliders,
             worldPos.clone().add(offset),
             wallFacing?.rotY ?? 0
@@ -606,7 +655,7 @@ export function buildLevel(
         });
         const housing = new THREE.Mesh(fixtureFrameGeo, fixtureFrameMat);
         housing.position.set(worldPos.x, wallHeight - 0.03, worldPos.z);
-        group.add(housing);
+        staticPropGroup.add(housing);
 
         const tube = new THREE.Mesh(tubeGeo, tubeMat);
         tube.position.set(worldPos.x, wallHeight - (isBroken ? 0.14 : 0.065), worldPos.z);
@@ -709,13 +758,16 @@ export function buildLevel(
 
   // Detailed Exit Bulkhead Door + Frame + Handle + Illuminated EXIT Sign
   propBuilder.buildDoorFrame(
-    group,
+    staticPropGroup,
     new THREE.Vector3(exitPosition.x + cellSize * 0.42, 0, exitPosition.z),
     Math.PI / 2,
     cellSize,
     wallHeight,
     false
   );
+
+  // Merge all static props, signs, housings & frames into 1 draw call per shared material
+  mergeStaticGroupByMaterial(staticPropGroup, group, quality === 'high');
 
   const exitDoorMat = new THREE.MeshStandardMaterial({
     color: 0x262d27,

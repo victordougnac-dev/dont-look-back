@@ -19,6 +19,7 @@ import { GreenEntityAI } from '../entity/GreenEntityAI';
 import { GreenEntityModel } from '../entity/GreenEntityModel';
 import { ScareDirector } from '../systems/ScareDirector';
 import { SaveSystem } from './SaveSystem';
+import { IntroSequence } from './IntroSequence';
 
 export interface ActiveDirectorHooks {
   update: (
@@ -71,6 +72,8 @@ export class GameEngine {
   private hasKeycard = false;
   private notesFound = 0;
   private mode:
+    | 'intro'
+    | 'waking'
     | 'menu'
     | 'playing'
     | 'paused'
@@ -79,6 +82,9 @@ export class GameEngine {
     | 'caught'
     | 'showcase' = 'menu';
   private showcase: EntityShowcase | null = null;
+  private intro: IntroSequence | null = null;
+  private wakeTimer = 0;
+  private wakeCurtain: HTMLDivElement | null = null;
 
   // Full-screen jumpscare state
   private jumpscareTimer = 0;
@@ -142,12 +148,25 @@ export class GameEngine {
     });
 
     window.addEventListener('resize', this.onResize);
-    if (options?.startInTestMode) {
+    const urlTest =
+      typeof window !== 'undefined' && window.location.search.includes('test=1');
+    if (options?.startInTestMode || urlTest) {
       this.isTestModeSession = true;
       this.startLevel(0);
+    } else if (!this.saveData.introSeen) {
+      this.startIntro(true);
     } else {
       this.showMainMenu();
     }
+    (window as unknown as Record<string, unknown>).__DLB_PERF__ = () => ({
+      mode: this.mode,
+      quality: this.quality,
+      levelId: this.currentLevel?.definition.id ?? null,
+      calls: this.renderer.info.render.calls,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+    });
     this.loop();
   }
 
@@ -158,6 +177,8 @@ export class GameEngine {
   private applyQuality(quality: GraphicsQuality): void {
     this.quality = quality;
     const maxDpr = quality === 'low' ? 1 : quality === 'medium' ? 1.25 : 1.75;
+    this.camera.far = quality === 'low' ? 34 : quality === 'medium' ? 46 : 56;
+    this.camera.updateProjectionMatrix();
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxDpr));
     this.renderer.shadowMap.enabled = quality === 'high';
@@ -169,10 +190,39 @@ export class GameEngine {
   private onResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.intro?.onResize(window.innerWidth, window.innerHeight);
     this.applyQuality(this.quality);
   };
 
-  showMainMenu(): void {
+  private startIntro(startSector1After: boolean): void {
+    this.cleanupLevel();
+    this.mode = 'intro';
+    this.isTestModeSession = false;
+    this.player.setEnabled(false);
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+
+    const allowSkip = this.saveData.introSeen;
+    this.intro = new IntroSequence(
+      this.uiRoot,
+      this.audio,
+      this.quality,
+      allowSkip,
+      () => {
+        this.intro = null;
+        this.saveData = SaveSystem.markIntroSeen(this.saveData);
+        if (startSector1After) {
+          this.saveData = SaveSystem.markStartedGame(this.saveData, 1);
+          this.startLevel(1, true);
+        } else {
+          this.showMainMenu();
+        }
+      }
+    );
+  }
+
+  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'credits' = 'main'): void {
     this.cleanupLevel();
     this.mode = 'menu';
     this.isTestModeSession = false;
@@ -181,95 +231,182 @@ export class GameEngine {
       document.exitPointerLock?.();
     }
 
+    const hasContinue =
+      this.saveData.hasStartedGame ||
+      this.saveData.completedLevels.length > 0 ||
+      this.saveData.highestUnlockedLevel > 1;
+    const continueLvl = Math.min(5, Math.max(1, this.saveData.currentSector || 1));
+    const continueDef = LEVELS.find((l) => l.id === continueLvl) ?? LEVELS[0];
     const completedCount = this.saveData.completedLevels.length;
     const notesCount = this.saveData.discoveredNotes.length;
 
+    let bodyHtml = '';
+    if (tab === 'main') {
+      bodyHtml = `
+        <div class="horror-nav">
+          ${
+            hasContinue
+              ? `<button class="horror-btn primary" id="menu-continue">
+                   <span>CONTINUE</span>
+                   <span class="horror-btn-sub">SECTOR ${continueLvl} • ${continueDef.name}</span>
+                 </button>`
+              : ''
+          }
+          <button class="horror-btn ${hasContinue ? '' : 'primary'}" id="menu-play">
+            <span>${hasContinue ? 'NEW GAME' : 'PLAY'}</span>
+            <span class="horror-btn-sub">SECTOR 1 • THE INFINITE OFFICES</span>
+          </button>
+          ${
+            hasContinue
+              ? `<button class="horror-btn" id="menu-sectors">
+                   <span>SECTORS</span>
+                   <span class="horror-btn-sub">${completedCount}/5 CLEARED</span>
+                 </button>`
+              : ''
+          }
+          <button class="horror-btn" id="menu-opening">
+            <span>WATCH OPENING</span>
+            <span class="horror-btn-sub">PROLOGUE</span>
+          </button>
+          <button class="horror-btn" id="menu-settings">
+            <span>SETTINGS</span>
+            <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO</span>
+          </button>
+          <button class="horror-btn" id="menu-credits">
+            <span>CREDITS</span>
+            <span class="horror-btn-sub">DON'T LOOK BACK</span>
+          </button>
+        </div>
+        <div class="horror-progress-line">
+          ${
+            hasContinue
+              ? `Archive Progress: ${completedCount}/5 Sectors Cleared • ${notesCount} Documents Recovered`
+              : 'Headphones recommended. Lower your lights.'
+          }
+        </div>
+      `;
+    } else if (tab === 'sectors') {
+      bodyHtml = `
+        <div class="horror-subcard">
+          <div class="menu-section-label">SELECT SECTOR</div>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${LEVELS.map((lvl) => {
+              const unlocked = lvl.id <= this.saveData.highestUnlockedLevel;
+              const done = this.saveData.completedLevels.includes(lvl.id);
+              return `
+                <button class="horror-btn ${unlocked ? '' : ''}" data-sector="${lvl.id}" ${
+                  unlocked ? '' : 'disabled style="opacity:0.35; cursor:not-allowed;"'
+                }>
+                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
+                  <span class="horror-btn-sub">${done ? 'CLEARED' : unlocked ? 'ENTER' : 'LOCKED'}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
+        </div>
+      `;
+    } else if (tab === 'settings') {
+      bodyHtml = `
+        <div class="horror-subcard">
+          <div class="menu-section-label">GRAPHICS QUALITY</div>
+          <div class="menu-row" id="quality-buttons">
+            ${(['low', 'medium', 'high'] as GraphicsQuality[])
+              .map(
+                (q) =>
+                  `<button class="btn ${
+                    q === this.quality ? 'active' : ''
+                  }" data-quality="${q}">${q.toUpperCase()}</button>`
+              )
+              .join('')}
+          </div>
+          <div class="menu-section-label">AUDIO</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; font-size:11px; color:#aab4a4;">
+            <label>Master <input id="vol-master" type="range" min="0" max="100" value="${Math.round(this.saveData.masterVolume * 100)}" style="width:100%"/></label>
+            <label>Music <input id="vol-music" type="range" min="0" max="100" value="${Math.round(this.saveData.musicVolume * 100)}" style="width:100%"/></label>
+            <label>SFX <input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(this.saveData.sfxVolume * 100)}" style="width:100%"/></label>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <button class="btn" id="toggle-mute-btn" style="font-size:11px;">${
+              this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON'
+            }</button>
+            <span style="font-size:10px; color:rgba(170,178,164,0.65);">WASD • Shift Run • C Crouch • F Light • R Focus • E Interact</span>
+          </div>
+          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div class="horror-subcard">
+          <div class="menu-section-label">CREDITS</div>
+          <p style="font-size:13px; line-height:1.65; color:#bfc6ba;">
+            <strong>DON'T LOOK BACK</strong><br/>
+            First-Person Psychological Horror<br/><br/>
+            Original Monster Concept: The Green Entity<br/>
+            Environment, Procedural Audio &amp; Scare Direction: Victor Dougnac<br/>
+            Built with Three.js &amp; Web Audio API
+          </p>
+          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
+        </div>
+      `;
+    }
+
     this.uiRoot.innerHTML = `
-      <div class="menu-overlay interactive">
-        <div class="panel menu-card" style="max-height:92vh; overflow-y:auto;">
+      <div class="horror-menu-backdrop">
+        <div class="horror-menu-shell">
           <div>
-            <div class="menu-title">DON'T LOOK BACK</div>
-            <p class="menu-sub">
-              First-person psychological horror. Power the emergency breakers, read the recovered logs, and survive The Green Entity.
+            <div class="horror-brand-kicker">SUB-LEVEL INCIDENT REPORT // 03:14</div>
+            <div class="horror-title">DON'T LOOK BACK</div>
+            <p class="horror-tagline">
+              Power the emergency breakers. Trust nothing behind you. Do not assume it disappeared.
             </p>
           </div>
-
-          <div style="padding:12px; border:1px solid rgba(134,204,72,0.28); border-radius:6px; background:rgba(16,24,15,0.55);">
-            <div class="menu-section-label" style="color:#9ed95e;">PLAY MODE — CAMPAIGN (${completedCount}/5 SECTORS • ${notesCount} LOGS)</div>
-            <div class="menu-row" id="level-buttons" style="margin-bottom:10px;">
-              ${LEVELS.map((lvl) => {
-                const unlocked = lvl.id <= this.saveData.highestUnlockedLevel;
-                const done = this.saveData.completedLevels.includes(lvl.id);
-                const label = `${done ? '✓ ' : unlocked ? '' : '🔒 '}LVL ${lvl.id}`;
-                return `<button class="btn ${
-                  lvl.id === this.selectedLevel ? 'active' : ''
-                }" data-level="${lvl.id}" ${
-                  unlocked ? '' : 'style="opacity:0.55;" title="Complete previous sector or use Unlock All"'
-                }>${label}</button>`;
-              }).join('')}
-            </div>
-            <div class="menu-actions">
-              <button class="btn primary" id="start-play-btn">PLAY SECTOR ${this.selectedLevel}</button>
-              <button class="btn" id="unlock-all-btn" style="font-size:11px;">UNLOCK ALL SECTORS</button>
-            </div>
-          </div>
-
-          <div style="padding:12px; border:1px solid rgba(160,180,150,0.2); border-radius:6px; background:rgba(12,15,13,0.55);">
-            <div class="menu-section-label">TEST MODE — DEVELOPMENT & SANDBOX</div>
-            <div class="menu-actions">
-              <button class="btn" id="start-test-btn">ENTER TEST ROOM</button>
-              <button class="btn" id="open-showcase-btn">CREATURE LAB</button>
-            </div>
-          </div>
-
-          <div style="display:flex; flex-direction:column; gap:8px;">
-            <div class="menu-section-label">Graphics (Chromebook Optimization)</div>
-            <div class="menu-row" id="quality-buttons">
-              ${(['low', 'medium', 'high'] as GraphicsQuality[])
-                .map(
-                  (q) =>
-                    `<button class="btn ${
-                      q === this.quality ? 'active' : ''
-                    }" data-quality="${q}">${q.toUpperCase()}</button>`
-                )
-                .join('')}
-            </div>
-          </div>
-
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            <div class="menu-section-label">Audio Settings</div>
-            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; font-size:11px; color:#aab7a7;">
-              <label>Master <input id="vol-master" type="range" min="0" max="100" value="${Math.round(this.saveData.masterVolume * 100)}" style="width:100%"/></label>
-              <label>Music <input id="vol-music" type="range" min="0" max="100" value="${Math.round(this.saveData.musicVolume * 100)}" style="width:100%"/></label>
-              <label>SFX <input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(this.saveData.sfxVolume * 100)}" style="width:100%"/></label>
-            </div>
-            <div>
-              <button class="btn" id="toggle-mute-btn" style="padding:5px 10px; font-size:12px;">${
-                this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON'
-              }</button>
-            </div>
-          </div>
+          ${bodyHtml}
         </div>
       </div>
     `;
 
-    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-level]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const lvlId = Number(btn.dataset.level);
-        if (lvlId > this.saveData.highestUnlockedLevel) return;
-        this.selectedLevel = lvlId;
-        this.uiRoot
-          .querySelectorAll('[data-level]')
-          .forEach((b) => b.classList.toggle('active', b === btn));
-        const playBtn = this.uiRoot.querySelector('#start-play-btn');
-        if (playBtn) playBtn.textContent = `PLAY SECTOR ${this.selectedLevel}`;
-      });
+    this.uiRoot.querySelector('#menu-continue')?.addEventListener('click', () => {
+      this.audio.initOnUserGesture();
+      this.isTestModeSession = false;
+      this.saveData = SaveSystem.markStartedGame(this.saveData);
+      this.startLevel(continueLvl, true);
     });
 
-    this.uiRoot.querySelector('#unlock-all-btn')?.addEventListener('click', () => {
-      this.saveData = { ...this.saveData, highestUnlockedLevel: 5 };
-      SaveSystem.save(this.saveData);
-      this.showMainMenu();
+    this.uiRoot.querySelector('#menu-play')?.addEventListener('click', () => {
+      this.audio.initOnUserGesture();
+      this.startIntro(true);
+    });
+
+    this.uiRoot.querySelector('#menu-sectors')?.addEventListener('click', () => {
+      this.showMainMenu('sectors');
+    });
+
+    this.uiRoot.querySelector('#menu-opening')?.addEventListener('click', () => {
+      this.audio.initOnUserGesture();
+      this.startIntro(false);
+    });
+
+    this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelector('#menu-credits')?.addEventListener('click', () => {
+      this.showMainMenu('credits');
+    });
+
+    this.uiRoot.querySelector('#menu-back')?.addEventListener('click', () => {
+      this.showMainMenu('main');
+    });
+
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-sector]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const lvlId = Number(btn.dataset.sector);
+        if (lvlId > this.saveData.highestUnlockedLevel) return;
+        this.audio.initOnUserGesture();
+        this.isTestModeSession = false;
+        this.startLevel(lvlId, false);
+      });
     });
 
     this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
@@ -293,22 +430,6 @@ export class GameEngine {
     this.uiRoot.querySelector('#vol-music')?.addEventListener('input', updateVol);
     this.uiRoot.querySelector('#vol-sfx')?.addEventListener('input', updateVol);
 
-    this.uiRoot.querySelector('#start-play-btn')?.addEventListener('click', () => {
-      this.audio.initOnUserGesture();
-      this.isTestModeSession = false;
-      this.startLevel(this.selectedLevel);
-    });
-
-    this.uiRoot.querySelector('#start-test-btn')?.addEventListener('click', () => {
-      this.audio.initOnUserGesture();
-      this.isTestModeSession = true;
-      this.startLevel(0);
-    });
-
-    this.uiRoot.querySelector('#open-showcase-btn')?.addEventListener('click', () => {
-      this.openShowcase();
-    });
-
     const muteBtn = this.uiRoot.querySelector('#toggle-mute-btn');
     muteBtn?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
@@ -324,15 +445,20 @@ export class GameEngine {
     this.showcase = new EntityShowcase(this.canvas, this.uiRoot, this.quality, () => {
       this.showcase = null;
       this.applyQuality(this.quality);
-      this.showMainMenu();
+      this.startLevel(0);
     });
   }
 
-  startLevel(levelId: number): void {
+  startLevel(levelId: number, wakeFromFloor = false): void {
     this.cleanupLevel();
     const def =
       levelId === 0 ? TEST_ROOM : LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
-    if (levelId > 0) this.selectedLevel = def.id;
+    if (levelId > 0) {
+      this.selectedLevel = def.id;
+      if (!this.isTestModeSession) {
+        this.saveData = SaveSystem.markStartedGame(this.saveData, def.id);
+      }
+    }
 
     this.currentLevel = buildLevel(def, this.scene, this.quality);
     this.flashlight = new FlashlightSystem(this.scene, this.quality);
@@ -345,7 +471,6 @@ export class GameEngine {
     this.manualAnimOverride = null;
 
     this.player.spawn(this.currentLevel.spawnPosition, -Math.PI / 2);
-    this.player.setEnabled(true);
     this.canvas.focus();
 
     if (this.directorFactory) {
@@ -363,12 +488,30 @@ export class GameEngine {
       }
     }
 
-    this.hud.mountInGame(def.name);
-    if (this.isTestModeSession || levelId === 0) {
+    const testSession = this.isTestModeSession || levelId === 0;
+    this.hud.mountInGame(def.name, testSession);
+    if (testSession) {
       this.mountTestControlsBar();
     }
     this.hud.showSubtitle(def.subtitle, 3600);
-    this.mode = 'playing';
+
+    if (wakeFromFloor && !testSession) {
+      this.mode = 'waking';
+      this.wakeTimer = 0;
+      this.player.setEnabled(false);
+      this.camera.position.set(this.player.position.x, 0.28, this.player.position.z);
+      this.camera.rotation.set(-0.24, this.player.yaw, 0.26, 'YXZ');
+      const curtain = document.createElement('div');
+      curtain.className = 'wake-curtain';
+      this.uiRoot.appendChild(curtain);
+      this.wakeCurtain = curtain;
+      requestAnimationFrame(() => {
+        curtain.style.opacity = '0';
+      });
+    } else {
+      this.player.setEnabled(true);
+      this.mode = 'playing';
+    }
   }
 
   private mountTestControlsBar(): void {
@@ -567,12 +710,24 @@ export class GameEngine {
   }
 
   private cleanupLevel(): void {
+    if (this.intro) {
+      this.intro.dispose();
+      this.intro = null;
+    }
+    if (this.wakeCurtain) {
+      this.wakeCurtain.remove();
+      this.wakeCurtain = null;
+    }
     if (this.jumpscareLight) {
       this.scene.remove(this.jumpscareLight);
       this.jumpscareLight.dispose();
       this.jumpscareLight = null;
     }
     this.camera.rotation.set(0, 0, 0);
+    if (this.camera.fov !== 68) {
+      this.camera.fov = 68;
+      this.camera.updateProjectionMatrix();
+    }
     if (this.directorHooks) {
       this.directorHooks.dispose();
       this.directorHooks = null;
@@ -596,13 +751,13 @@ export class GameEngine {
       overlay.className = 'menu-overlay interactive';
       overlay.id = 'pause-overlay';
       overlay.innerHTML = `
-        <div class="panel menu-card" style="max-width: 380px;">
-          <div class="menu-title" style="font-size: 24px;">PAUSED</div>
-          <p class="menu-sub">${this.currentLevel?.definition.name ?? ''}</p>
-          <div class="menu-actions">
-            <button class="btn primary" id="resume-btn">RESUME</button>
-            <button class="btn" id="restart-btn">RESTART LEVEL</button>
-            <button class="btn danger" id="quit-btn">MAIN MENU</button>
+        <div class="horror-subcard" style="width:min(380px,90vw); padding:24px;">
+          <div class="menu-section-label">PAUSED</div>
+          <div class="horror-title" style="font-size:24px;">${this.currentLevel?.definition.name ?? ''}</div>
+          <div class="horror-nav" style="margin-top:4px;">
+            <button class="horror-btn primary" id="resume-btn"><span>RESUME</span></button>
+            <button class="horror-btn" id="restart-btn"><span>RESTART SECTOR</span></button>
+            <button class="horror-btn" id="quit-btn"><span>MAIN MENU</span></button>
           </div>
         </div>
       `;
@@ -772,35 +927,36 @@ export class GameEngine {
     const overlay = document.createElement('div');
     overlay.className = 'menu-overlay interactive';
     overlay.innerHTML = `
-      <div class="panel menu-card" style="max-width: 440px;">
-        <div class="menu-title" style="font-size: 26px;">
-          ${hasNext ? 'SECTOR CLEARED' : lvlId === 0 ? 'TEST COMPLETE' : 'YOU ESCAPED'}
+      <div class="horror-subcard" style="width:min(440px,90vw); padding:26px;">
+        <div class="menu-section-label">${lvlId === 0 ? 'SIMULATION COMPLETE' : `SECTOR ${lvlId} CLEARED`}</div>
+        <div class="horror-title" style="font-size:28px;">
+          ${hasNext ? 'DESCEND DEEPER' : lvlId === 0 ? 'SESSION ENDED' : 'YOU MADE IT OUT'}
         </div>
-        <p class="menu-sub">
+        <p class="menu-sub" style="margin:0;">
           ${
             hasNext
-              ? `You survived ${this.currentLevel?.definition.name}. Progress saved.`
+              ? `You escaped ${this.currentLevel?.definition.name}. Your progress has been recorded.`
               : lvlId === 0
-              ? 'Sandbox objectives complete.'
-              : 'You survived all 5 sectors of DON\'T LOOK BACK and uncovered the facility archive.'
+              ? 'All objectives verified.'
+              : 'You survived all five sectors of the facility and uncovered what happened below.'
           }
         </p>
-        <div class="menu-actions">
+        <div class="menu-actions" style="margin-top:6px;">
           ${
             hasNext
-              ? `<button class="btn primary" id="next-lvl-btn">CONTINUE TO LEVEL ${
+              ? `<button class="horror-btn primary" id="next-lvl-btn"><span>PROCEED TO SECTOR ${
                   lvlId + 1
-                }</button>`
+                }</span></button>`
               : ''
           }
-          <button class="btn" id="menu-btn">MAIN MENU</button>
+          <button class="horror-btn" id="menu-btn"><span>MAIN MENU</span></button>
         </div>
       </div>
     `;
     this.uiRoot.appendChild(overlay);
 
     overlay.querySelector('#next-lvl-btn')?.addEventListener('click', () => {
-      this.startLevel(lvlId + 1);
+      this.startLevel(lvlId + 1, false);
     });
     overlay.querySelector('#menu-btn')?.addEventListener('click', () => {
       this.showMainMenu();
@@ -825,9 +981,13 @@ export class GameEngine {
     ai.animator.resetDisappear();
     ai.animator.setState('JUMPSCARE');
 
-    // Dedicated close-up scare light so face, glossy black eyes & jagged teeth fill the frame cleanly
-    this.jumpscareLight = new THREE.PointLight(0xd9f2c2, 18, 4.5, 1.0);
+    // Dedicated close-up scare light balanced so mottled green pores & black eyes read without white blowout
+    this.jumpscareLight = new THREE.PointLight(0xbfe6a8, 7.5, 5.5, 1.0);
     this.scene.add(this.jumpscareLight);
+
+    // Portrait FOV avoids wide-angle distortion while keeping full head, neck & upper shoulders framed
+    this.camera.fov = 54;
+    this.camera.updateProjectionMatrix();
 
     this.hud.triggerScareFlash(420);
     this.audio.playJumpscareRoar(this.jumpscareVariant);
@@ -838,34 +998,42 @@ export class GameEngine {
     this.jumpscareTimer += dt;
 
     const t = Math.min(1, this.jumpscareTimer / this.jumpscareDuration);
-    const lunge = 1 - Math.pow(1 - Math.min(1, t * 4.5), 3);
+    const lunge = 1 - Math.pow(1 - Math.min(1, t * 4.2), 3);
 
-    // Position entity directly in front of camera so its face fills almost the whole screen
+    // Smoothly level pitch toward face height before extracting camera basis vectors
+    const basePitch = THREE.MathUtils.lerp(this.player.pitch, 0.03, Math.min(1, t * 6.5));
+    this.camera.rotation.set(basePitch, this.player.yaw, 0, 'YXZ');
+    this.camera.updateMatrixWorld();
+
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
-    const startDist = 1.45;
-    const endDist = 0.43;
-    const dist = THREE.MathUtils.lerp(startDist, endDist, lunge);
-
-    const ai = this.directorHooks.getAI();
-    const model = this.directorHooks.getEntityModel();
-
-    // Head target is ~1.88m above root
-    let yShift = -1.84;
+    let startDist = 2.15;
+    let endDist = 1.04;
+    // Center camera at eye/cheek height (~1.86m) so full cranium dome, eyes, jaw, neck & shoulders fit in frame
+    let yShift = -1.86;
     let xOffset = 0;
     let headRoll = 0;
 
     if (this.jumpscareVariant === 1) {
-      // Tilted corner ambush lunge
-      xOffset = (1 - lunge) * -0.25;
-      headRoll = 0.38;
-      yShift = -1.81;
+      // Corner lunge from left with subtle unnatural head tilt
+      startDist = 2.25;
+      endDist = 1.02;
+      xOffset = (1 - lunge) * -0.28 + 0.02;
+      headRoll = 0.22;
+      yShift = -1.85;
     } else if (this.jumpscareVariant === 2) {
-      // Low pounce upward into lens
-      yShift = THREE.MathUtils.lerp(-2.22, -1.83, lunge);
-      headRoll = -0.22;
+      // Low rise directly into view
+      startDist = 2.2;
+      endDist = 1.08;
+      yShift = THREE.MathUtils.lerp(-2.22, -1.86, lunge);
+      headRoll = -0.16;
     }
+
+    const dist = THREE.MathUtils.lerp(startDist, endDist, lunge);
+
+    const ai = this.directorHooks.getAI();
+    const model = this.directorHooks.getEntityModel();
 
     ai.position
       .copy(this.camera.position)
@@ -886,13 +1054,14 @@ export class GameEngine {
     if (this.jumpscareLight) {
       this.jumpscareLight.position
         .copy(this.camera.position)
-        .addScaledVector(forward, 0.12);
+        .addScaledVector(forward, 0.22);
+      this.jumpscareLight.position.y += 0.08;
     }
 
-    // Intense short camera shake impact
-    const shakeAmp = (1 - t) * 0.085;
-    this.camera.rotation.z = Math.sin(this.jumpscareTimer * 58) * shakeAmp;
-    this.camera.rotation.x = this.player.pitch + Math.cos(this.jumpscareTimer * 49) * shakeAmp * 0.65;
+    // Sharp initial camera shake impact that settles enough to read the expression clearly
+    const shakeAmp = Math.max(0, 1 - t * 1.15) * 0.038;
+    this.camera.rotation.z = Math.sin(this.jumpscareTimer * 56) * shakeAmp;
+    this.camera.rotation.x = basePitch + Math.cos(this.jumpscareTimer * 48) * shakeAmp * 0.55;
 
     if (this.jumpscareTimer >= this.jumpscareDuration) {
       this.finishJumpscareToGameOver();
@@ -906,6 +1075,10 @@ export class GameEngine {
       this.jumpscareLight = null;
     }
     this.camera.rotation.z = 0;
+    if (this.camera.fov !== 68) {
+      this.camera.fov = 68;
+      this.camera.updateProjectionMatrix();
+    }
     this.mode = 'caught';
     this.player.setEnabled(false);
 
@@ -915,21 +1088,22 @@ export class GameEngine {
     const overlay = document.createElement('div');
     overlay.className = 'menu-overlay interactive';
     overlay.innerHTML = `
-      <div class="panel menu-card" style="max-width: 440px; border-color: rgba(210,70,60,0.5);">
-        <div class="menu-title" style="font-size: 28px; color: #e26d66;">GAME OVER</div>
-        <p class="menu-sub">
+      <div class="horror-subcard" style="width:min(440px,90vw); padding:26px; border-color:rgba(165,55,48,0.45);">
+        <div class="menu-section-label" style="color:#a8554f;">SIGNAL LOST</div>
+        <div class="horror-title" style="font-size:30px; color:#d26862;">GAME OVER</div>
+        <p class="menu-sub" style="margin:0;">
           The Green Entity caught you in <strong>${levelTitle}</strong>.<br/>
-          Retrying will restart only this sector while keeping your completed progress.
+          Retrying will restart this sector while keeping your cleared progress.
         </p>
-        <div class="menu-actions">
-          <button class="btn primary" id="retry-btn">RETRY ${restartLevelId === 0 ? 'TEST ROOM' : `SECTOR ${restartLevelId}`}</button>
-          <button class="btn danger" id="menu-btn">MAIN MENU</button>
+        <div class="menu-actions" style="margin-top:6px;">
+          <button class="horror-btn primary" id="retry-btn"><span>RETRY ${restartLevelId === 0 ? 'TEST ROOM' : `SECTOR ${restartLevelId}`}</span></button>
+          <button class="horror-btn" id="menu-btn"><span>MAIN MENU</span></button>
         </div>
       </div>
     `;
     this.uiRoot.appendChild(overlay);
     overlay.querySelector('#retry-btn')?.addEventListener('click', () => {
-      this.startLevel(restartLevelId);
+      this.startLevel(restartLevelId, false);
     });
     overlay.querySelector('#menu-btn')?.addEventListener('click', () => {
       this.showMainMenu();
@@ -957,6 +1131,36 @@ export class GameEngine {
     const now = performance.now();
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
+
+    if (this.mode === 'intro' && this.intro) {
+      this.intro.update(dt);
+      if (this.intro) {
+        this.renderer.render(this.intro.scene, this.intro.camera);
+      }
+      return;
+    }
+
+    if (this.mode === 'waking' && this.currentLevel) {
+      this.wakeTimer += dt;
+      const p = Math.min(1, this.wakeTimer / 2.2);
+      const ease = 1 - Math.pow(1 - p, 3);
+      const standY = THREE.MathUtils.lerp(0.28, 1.62, ease);
+      const pitch = THREE.MathUtils.lerp(-0.24, 0, ease);
+      const roll = THREE.MathUtils.lerp(0.26, 0, ease);
+      this.camera.position.set(this.player.position.x, standY, this.player.position.z);
+      this.camera.rotation.set(pitch, this.player.yaw, roll, 'YXZ');
+      this.flashlight?.update(dt, this.camera);
+      this.currentLevel.updateLights(dt, this.player.position, 0);
+      this.renderer.render(this.scene, this.camera);
+      if (p >= 1) {
+        this.wakeCurtain?.remove();
+        this.wakeCurtain = null;
+        this.camera.rotation.z = 0;
+        this.mode = 'playing';
+        this.player.setEnabled(true);
+      }
+      return;
+    }
 
     if (this.mode === 'jumpscare') {
       this.updateFullScreenJumpscare(dt);

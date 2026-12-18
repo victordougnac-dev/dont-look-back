@@ -4,7 +4,7 @@ export class HUD {
   private root: HTMLElement;
   private levelEl!: HTMLElement;
   private objEl!: HTMLElement;
-  private pacingEl!: HTMLElement;
+  private pacingEl: HTMLElement | null = null;
   private batteryBar!: HTMLElement;
   private batteryText!: HTMLElement;
   private rangeText!: HTMLElement;
@@ -15,27 +15,29 @@ export class HUD {
   private scareFlashEl!: HTMLElement;
 
   private subtitleTimeout = 0;
+  private isTestMode = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
   }
 
-  mountInGame(levelName: string): void {
+  mountInGame(levelName: string, isTestMode = false): void {
+    this.isTestMode = isTestMode;
     this.root.innerHTML = `
       <div class="vignette"></div>
       <div class="scare-flash" id="scare-flash"></div>
       <div class="crosshair"></div>
 
-      <div class="panel hud-top-left">
+      <div class="${isTestMode ? 'panel hud-top-left' : 'hud-minimal-top'}">
         <div class="hud-level-title" id="hud-level">${levelName}</div>
-        <div class="hud-objective" id="hud-objective">Breakers: 0 / 3</div>
-        <div class="hud-pacing-tag" id="hud-pacing">EXPLORATION</div>
+        <div class="hud-objective" id="hud-objective">Power Breakers: 0 / 3</div>
+        ${isTestMode ? '<div class="hud-pacing-tag" id="hud-pacing">EXPLORATION</div>' : ''}
       </div>
 
-      <div class="panel hud-bottom-left">
+      <div class="${isTestMode ? 'panel hud-bottom-left' : 'hud-minimal-bottom'}">
         <div class="bar-row">
           <div class="bar-label">
-            <span>FLASHLIGHT (<span id="hud-range">BALANCED</span>)</span>
+            <span>FLASHLIGHT${isTestMode ? ' (<span id="hud-range">BALANCED</span>)' : ' • <span id="hud-range">BALANCED</span>'}</span>
             <span id="hud-battery-text">100% • 1 SPARE</span>
           </div>
           <div class="bar-track">
@@ -45,7 +47,7 @@ export class HUD {
         <div class="bar-row">
           <div class="bar-label">
             <span>STAMINA</span>
-            <span id="hud-stance">STAND</span>
+            ${isTestMode ? '<span id="hud-stance">STAND</span>' : ''}
           </div>
           <div class="bar-track">
             <div class="bar-fill stamina" id="hud-stamina-bar" style="width: 100%"></div>
@@ -54,11 +56,15 @@ export class HUD {
         <div class="hud-health" id="hud-health"></div>
       </div>
 
-      <div class="panel hud-controls">
+      ${
+        isTestMode
+          ? `<div class="panel hud-controls">
         WASD Move • Click/Drag Look<br/>
         Shift Sprint • C Crouch • E Interact<br/>
         F Flashlight • R Range • B Use Battery • Esc Pause
-      </div>
+      </div>`
+          : ''
+      }
 
       <div class="prompt-banner" id="hud-prompt" style="display: none"></div>
       <div class="subtitle-banner" id="hud-subtitle" style="display: none"></div>
@@ -66,7 +72,7 @@ export class HUD {
 
     this.levelEl = this.root.querySelector('#hud-level')!;
     this.objEl = this.root.querySelector('#hud-objective')!;
-    this.pacingEl = this.root.querySelector('#hud-pacing')!;
+    this.pacingEl = this.root.querySelector('#hud-pacing');
     this.batteryBar = this.root.querySelector('#hud-battery-bar')!;
     this.batteryText = this.root.querySelector('#hud-battery-text')!;
     this.rangeText = this.root.querySelector('#hud-range')!;
@@ -87,17 +93,19 @@ export class HUD {
 
     const baseObj =
       snap.fusesCollected >= snap.fusesRequired
-        ? 'All Breakers Powered — Reach the EXIT!'
+        ? 'All Breakers Powered — Find the Exit'
         : `Power Breakers: ${snap.fusesCollected} / ${snap.fusesRequired}`;
     const extras: string[] = [];
     if (snap.hasKeycard) extras.push('Keycard');
     if (snap.notesFound > 0) extras.push(`Logs: ${snap.notesFound}`);
     this.objEl.textContent = extras.length > 0 ? `${baseObj} • ${extras.join(' • ')}` : baseObj;
 
-    this.pacingEl.textContent = pacing;
-    this.pacingEl.className = `hud-pacing-tag ${
-      pacing === 'CHASE' ? 'chase' : pacing === 'STALKING' ? 'stalking' : ''
-    }`;
+    if (this.pacingEl) {
+      this.pacingEl.textContent = pacing;
+      this.pacingEl.className = `hud-pacing-tag ${
+        pacing === 'CHASE' ? 'chase' : pacing === 'STALKING' ? 'stalking' : ''
+      }`;
+    }
 
     const pct = Math.round(snap.battery);
     this.batteryBar.style.width = `${pct}%`;
@@ -106,15 +114,17 @@ export class HUD {
     this.batteryText.textContent = `${pct}% • ${snap.spareBatteries} SPARE`;
 
     this.staminaBar.style.width = `${Math.round(snap.stamina)}%`;
-    const stanceEl = this.root.querySelector('#hud-stance');
-    if (stanceEl) {
-      stanceEl.textContent = snap.isCrouching
-        ? 'CROUCH'
-        : snap.isSprinting
-        ? 'SPRINT'
-        : snap.inSafeRoom
-        ? 'SAFE ROOM'
-        : 'WALK';
+    if (this.isTestMode) {
+      const stanceEl = this.root.querySelector('#hud-stance');
+      if (stanceEl) {
+        stanceEl.textContent = snap.isCrouching
+          ? 'CROUCH'
+          : snap.isSprinting
+          ? 'SPRINT'
+          : snap.inSafeRoom
+          ? 'SAFE ROOM'
+          : 'WALK';
+      }
     }
 
     let pips = '<span>CONDITION</span>';

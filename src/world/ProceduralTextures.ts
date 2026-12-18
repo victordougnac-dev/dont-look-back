@@ -97,6 +97,117 @@ export class ProceduralTextures {
     return tex;
   }
 
+  static getEntityFaceSkin(): THREE.CanvasTexture {
+    const key = 'entity-face-skin-v1';
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(256);
+    const rand = mulberry32(2026);
+
+    // Base mottled sickly olive-green
+    const grad = ctx.createRadialGradient(128, 120, 24, 128, 128, 145);
+    grad.addColorStop(0, '#72ad38');
+    grad.addColorStop(0.55, '#528326');
+    grad.addColorStop(1, '#2a4612');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Subtle organic skin mottling & pores
+    for (let i = 0; i < 650; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const r = 1 + rand() * 6;
+      ctx.fillStyle =
+        rand() > 0.45
+          ? `rgba(14, 28, 6, ${0.06 + rand() * 0.11})`
+          : `rgba(155, 218, 76, ${0.05 + rand() * 0.08})`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Natural shadow shading around sunken eye sockets (centered on +Z via offset.x = 0.25)
+    for (const sx of [98, 158]) {
+      const eyeShadow = ctx.createRadialGradient(sx, 112, 5, sx, 112, 28);
+      eyeShadow.addColorStop(0, 'rgba(6, 12, 3, 0.75)');
+      eyeShadow.addColorStop(0.55, 'rgba(10, 18, 5, 0.35)');
+      eyeShadow.addColorStop(1, 'rgba(10, 18, 5, 0)');
+      ctx.fillStyle = eyeShadow;
+      ctx.beginPath();
+      ctx.arc(sx, 112, 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Smooth elliptical nasal bridge & under-nose contour (no hard edges)
+    const noseShadow = ctx.createRadialGradient(128, 134, 2, 128, 134, 20);
+    noseShadow.addColorStop(0, 'rgba(14, 24, 6, 0.24)');
+    noseShadow.addColorStop(1, 'rgba(14, 24, 6, 0)');
+    ctx.fillStyle = noseShadow;
+    ctx.beginPath();
+    ctx.arc(128, 134, 20, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle cheekbone highlight & hollow cheek shading
+    for (const cx of [90, 166]) {
+      const cheekGrad = ctx.createRadialGradient(cx, 144, 3, cx, 144, 22);
+      cheekGrad.addColorStop(0, 'rgba(135, 202, 66, 0.2)');
+      cheekGrad.addColorStop(1, 'rgba(18, 34, 8, 0)');
+      ctx.fillStyle = cheekGrad;
+      ctx.beginPath();
+      ctx.arc(cx, 144, 22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft smile crease shadow (muted dark crimson-brown, non-gore)
+    ctx.strokeStyle = 'rgba(38, 10, 10, 0.34)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(92, 158);
+    ctx.quadraticCurveTo(128, 174, 164, 158);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.offset.x = 0.25;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  static getEntityFaceBump(): THREE.CanvasTexture {
+    const key = 'entity-face-bump-v1';
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(256);
+    const rand = mulberry32(8181);
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Fine skin pores
+    for (let i = 0; i < 1100; i++) {
+      const v = rand() > 0.5 ? 105 : 148;
+      ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
+      ctx.fillRect(rand() * 256, rand() * 256, 1.5, 1.5);
+    }
+
+    // Subtle smile & brow wrinkles
+    ctx.strokeStyle = 'rgba(45,45,45,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(88, 162);
+    ctx.quadraticCurveTo(128, 182, 168, 162);
+    ctx.stroke();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.offset.x = 0.25;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
   static getWallTexture(tintHex: number, variant: 0 | 1 | 2 = 0): THREE.CanvasTexture {
     const key = `wall-${tintHex}-v${variant}`;
     const existing = this.cache.get(key);

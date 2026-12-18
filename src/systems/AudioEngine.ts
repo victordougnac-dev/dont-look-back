@@ -497,6 +497,137 @@ export class AudioEngine {
     src.start(now, Math.random() * 0.4, 0.15);
   }
 
+  updateIntroAudio(
+    phase: 'hum' | 'corridor' | 'dance' | 'freeze' | 'title' | 'black',
+    dt: number,
+    distance: number
+  ): void {
+    if (
+      !this.ctx ||
+      !this.droneFilter ||
+      !this.droneGain ||
+      !this.tensionGain ||
+      !this.tensionOsc
+    ) {
+      return;
+    }
+    const now = this.ctx.currentTime;
+    if (phase === 'hum') {
+      this.droneFilter.frequency.setTargetAtTime(115, now, 0.18);
+      this.droneGain.gain.setTargetAtTime(0.11, now, 0.18);
+      this.tensionGain.gain.setTargetAtTime(0.012, now, 0.2);
+      this.tensionOsc.frequency.setTargetAtTime(60, now, 0.2);
+    } else if (phase === 'corridor') {
+      this.droneFilter.frequency.setTargetAtTime(195, now, 0.22);
+      this.droneGain.gain.setTargetAtTime(0.14, now, 0.22);
+      this.tensionGain.gain.setTargetAtTime(0.028, now, 0.22);
+      this.tensionOsc.frequency.setTargetAtTime(120, now, 0.2);
+    } else if (phase === 'dance') {
+      this.droneFilter.frequency.setTargetAtTime(240, now, 0.2);
+      this.droneGain.gain.setTargetAtTime(0.15, now, 0.2);
+      this.tensionGain.gain.setTargetAtTime(0.045, now, 0.2);
+      this.tensionOsc.frequency.setTargetAtTime(138.6, now, 0.25);
+      this.danceBeatTimer -= dt;
+      if (this.danceBeatTimer <= 0) {
+        this.danceBeatTimer = 0.383;
+        this.playDancePulse(distance);
+      }
+    } else if (phase === 'freeze' || phase === 'title') {
+      // Abrupt silence hold so the freeze and title sting hit with full tension
+      this.droneFilter.frequency.setTargetAtTime(75, now, 0.04);
+      this.droneGain.gain.setTargetAtTime(phase === 'freeze' ? 0.012 : 0.004, now, 0.04);
+      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.03);
+    } else {
+      this.droneGain.gain.setTargetAtTime(0.0, now, 0.05);
+      this.tensionGain.gain.setTargetAtTime(0.0, now, 0.05);
+    }
+  }
+
+  playIntroMusicCut(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    // Subtle tape-stop electrical click + faint neck creak
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 880;
+    filter.Q.value = 2.4;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.14, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0, 0.18);
+  }
+
+  playIntroSting(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const sub = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(92, now);
+    sub.frequency.exponentialRampToValueAtTime(31, now + 0.75);
+    subGain.gain.setValueAtTime(0.32, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+    sub.connect(subGain);
+    subGain.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.88);
+
+    const dissonant = this.ctx.createOscillator();
+    const disGain = this.ctx.createGain();
+    dissonant.type = 'sawtooth';
+    dissonant.frequency.setValueAtTime(246.94, now);
+    dissonant.frequency.exponentialRampToValueAtTime(116.54, now + 0.65);
+    disGain.gain.setValueAtTime(0.09, now);
+    disGain.gain.exponentialRampToValueAtTime(0.001, now + 0.7);
+    dissonant.connect(disGain);
+    disGain.connect(this.sfxGain);
+    dissonant.start(now);
+    dissonant.stop(now + 0.72);
+  }
+
+  playWakeUpSound(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    // Soft startled breath / fabric rustle waking on the office floor
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(420, now);
+    filter.frequency.exponentialRampToValueAtTime(980, now + 0.35);
+    filter.Q.value = 1.4;
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.14);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0.1, 0.7);
+
+    // Muffled heartbeat pulse
+    for (const offset of [0.02, 0.28]) {
+      const thump = this.ctx.createOscillator();
+      const tGain = this.ctx.createGain();
+      thump.type = 'sine';
+      thump.frequency.setValueAtTime(64, now + offset);
+      thump.frequency.exponentialRampToValueAtTime(36, now + offset + 0.18);
+      tGain.gain.setValueAtTime(0.18, now + offset);
+      tGain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+      thump.connect(tGain);
+      tGain.connect(this.sfxGain);
+      thump.start(now + offset);
+      thump.stop(now + offset + 0.22);
+    }
+  }
+
   dispose(): void {
     if (this.ctx) {
       void this.ctx.close();
