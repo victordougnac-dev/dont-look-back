@@ -55,15 +55,22 @@ export class PlayerController {
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
-    canvas.addEventListener('mousedown', this.handleMouseDown);
-    window.addEventListener('mouseup', this.handleMouseUp);
-    window.addEventListener('mousemove', this.handleMouseMove);
+    window.addEventListener('blur', this.handleWindowBlur);
+    canvas.addEventListener('pointerdown', this.handlePointerDown);
+    window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointermove', this.handlePointerMove);
     canvas.addEventListener('wheel', this.handleWheel, { passive: true });
   }
 
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled) {
+    if (enabled) {
+      try {
+        this.canvas.focus({ preventScroll: true });
+      } catch {
+        // ignore focus errors
+      }
+    } else {
       this.keys.clear();
       this.isDragging = false;
       if (document.pointerLockElement === this.canvas) {
@@ -86,9 +93,23 @@ export class PlayerController {
     return out;
   }
 
+  private handleWindowBlur = (): void => {
+    this.keys.clear();
+    this.isDragging = false;
+  };
+
   private handleKeyDown = (e: KeyboardEvent): void => {
     if (!this.enabled) return;
     const code = e.code;
+    if (
+      code === 'Space' ||
+      code === 'ArrowUp' ||
+      code === 'ArrowDown' ||
+      code === 'ArrowLeft' ||
+      code === 'ArrowRight'
+    ) {
+      e.preventDefault();
+    }
     this.keys.add(code);
 
     if (code === 'KeyE' && !e.repeat) {
@@ -108,32 +129,56 @@ export class PlayerController {
     this.keys.delete(e.code);
   };
 
-  private handleMouseDown = (e: MouseEvent): void => {
+  private handlePointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    try {
+      window.focus();
+      this.canvas.focus({ preventScroll: true });
+    } catch {
+      // ignore focus restrictions
+    }
     this.isDragging = true;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
+    try {
+      this.canvas.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore capture issues
+    }
     if (
       !this.disablePointerLock &&
       document.pointerLockElement !== this.canvas &&
       this.canvas.requestPointerLock
     ) {
       try {
-        this.canvas.requestPointerLock();
+        const res = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            // Drag-look fallback remains active when pointer lock isn't permitted
+          });
+        }
       } catch {
         // Drag-look fallback remains active when pointer lock isn't permitted
       }
     }
   };
 
-  private handleMouseUp = (): void => {
+  private handlePointerUp = (e: PointerEvent): void => {
     this.isDragging = false;
+    try {
+      if (this.canvas.hasPointerCapture?.(e.pointerId)) {
+        this.canvas.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore
+    }
   };
 
-  private handleMouseMove = (e: MouseEvent): void => {
+  private handlePointerMove = (e: PointerEvent): void => {
     if (!this.enabled) return;
     let dx = 0;
     let dy = 0;
+    let sens = 0.0024;
     if (document.pointerLockElement === this.canvas) {
       dx = e.movementX;
       dy = e.movementY;
@@ -142,11 +187,11 @@ export class PlayerController {
       dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
+      sens = 0.0044;
     } else {
       return;
     }
 
-    const sens = 0.0024;
     this.yaw -= dx * sens;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.32, 1.32);
   };
@@ -249,9 +294,10 @@ export class PlayerController {
   dispose(): void {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
-    this.canvas.removeEventListener('mousedown', this.handleMouseDown);
-    window.removeEventListener('mouseup', this.handleMouseUp);
-    window.removeEventListener('mousemove', this.handleMouseMove);
+    window.removeEventListener('blur', this.handleWindowBlur);
+    this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
+    window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('wheel', this.handleWheel);
   }
 }

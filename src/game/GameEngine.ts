@@ -97,7 +97,8 @@ export class GameEngine {
   private quietAfterDisappearTimer = 0;
   private lastSnapshot: PlayerSnapshot | null = null;
   private manualAnimOverride: EntityAnimState | null = null;
-  private testPanelOpen = true;
+  private testPanelOpen = typeof window !== 'undefined' ? window.innerWidth >= 820 : true;
+  private allowTestModeButton = false;
 
   private animId = 0;
   private lastTime = performance.now();
@@ -107,11 +108,17 @@ export class GameEngine {
     canvas: HTMLCanvasElement,
     uiRoot: HTMLElement,
     directorFactory?: DirectorFactory,
-    options?: { startInTestMode?: boolean; disablePointerLock?: boolean }
+    options?: {
+      startInTestMode?: boolean;
+      disablePointerLock?: boolean;
+      startOnMenu?: boolean;
+      allowTestModeButton?: boolean;
+    }
   ) {
     this.canvas = canvas;
     this.uiRoot = uiRoot;
     this.directorFactory = directorFactory ?? null;
+    this.allowTestModeButton = Boolean(options?.allowTestModeButton);
     this.saveData = SaveSystem.load();
     this.selectedLevel = Math.min(5, this.saveData.highestUnlockedLevel);
 
@@ -154,6 +161,8 @@ export class GameEngine {
     if (options?.startInTestMode || urlTest) {
       this.isTestModeSession = true;
       this.startLevel(0);
+    } else if (options?.startOnMenu) {
+      this.showMainMenu();
     } else if (!this.saveData.introSeen) {
       this.startIntro(true);
     } else {
@@ -205,7 +214,7 @@ export class GameEngine {
       document.exitPointerLock?.();
     }
 
-    const allowSkip = this.saveData.introSeen;
+    const allowSkip = this.saveData.introSeen || this.allowTestModeButton;
     this.intro = new IntroSequence(
       this.uiRoot,
       this.audio,
@@ -278,11 +287,21 @@ export class GameEngine {
             <span>CREDITS</span>
             <span class="horror-btn-sub">DON'T LOOK BACK</span>
           </button>
+          ${
+            this.allowTestModeButton
+              ? `<button class="horror-btn" id="menu-testroom">
+                   <span>TEST ROOM</span>
+                   <span class="horror-btn-sub">SANDBOX • BIOMES • ENTITY LAB</span>
+                 </button>`
+              : ''
+          }
         </div>
         <div class="horror-progress-line">
           ${
             hasContinue
               ? `Archive Progress: ${completedCount}/5 Sectors Cleared • ${notesCount} Documents Recovered`
+              : this.allowTestModeButton
+              ? 'WASD Move • Click / Drag Look • Shift Sprint • E Interact • F Light • R Range'
               : 'Headphones recommended. Lower your lights.'
           }
         </div>
@@ -395,6 +414,12 @@ export class GameEngine {
 
     this.uiRoot.querySelector('#menu-credits')?.addEventListener('click', () => {
       this.showMainMenu('credits');
+    });
+
+    this.uiRoot.querySelector('#menu-testroom')?.addEventListener('click', () => {
+      this.audio.initOnUserGesture();
+      this.isTestModeSession = true;
+      this.startLevel(0);
     });
 
     this.uiRoot.querySelector('#menu-back')?.addEventListener('click', () => {

@@ -193,7 +193,14 @@ export class IntroSequence {
     if (this.allowSkip) {
       this.skipEl = document.createElement('div');
       this.skipEl.className = 'intro-skip';
-      this.skipEl.textContent = 'ESC / SPACE TO SKIP';
+      this.skipEl.style.pointerEvents = 'auto';
+      this.skipEl.style.cursor = 'pointer';
+      this.skipEl.textContent = 'SKIP OPENING (ESC / SPACE)';
+      this.skipEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audio.initOnUserGesture();
+        this.finish(true);
+      });
       this.overlay.appendChild(this.skipEl);
     }
 
