@@ -1,0 +1,459 @@
+import * as THREE from 'three';
+import {
+  CellCoord,
+  EntityAIState,
+  LevelEntityTuning,
+  PlayerSnapshot,
+} from '../types';
+import { BuiltLevel } from '../world/LevelBuilder';
+import { GreenEntityModel } from './GreenEntityModel';
+import { GreenEntityAnimator } from './GreenEntityAnimator';
+import { AudioEngine } from '../systems/AudioEngine';
+
+export class GreenEntityAI {
+  readonly model: GreenEntityModel;
+  readonly animator: GreenEntityAnimator;
+  readonly position = new THREE.Vector3();
+
+  aiState: EntityAIState = 'PATROL';
+  yaw = 0;
+  hasLineOfSightToPlayer = false;
+  lastKnownPlayerPos: THREE.Vector3 | null = null;
+  isScriptedOverride = false;
+
+  private tuning: LevelEntityTuning;
+  private audio: AudioEngine;
+  private level: BuiltLevel;
+
+  private patrolIndex = 0;
+  private stateTimer = 0;
+  private detectionProgress = 0;
+  private losLostTimer = 0;
+  private searchTimer = 0;
+  private stepAudioTimer = 0;
+  private currentPath: CellCoord[] = [];
+  private pathRecalcTimer = 0;
+  private observeVariant: 'IDLE' | 'DANCE' = 'IDLE';
+
+  constructor(
+    model: GreenEntityModel,
+    level: BuiltLevel,
+    audio: AudioEngine
+  ) {
+    this.model = model;
+    this.animator = new GreenEntityAnimator(model);
+    this.level = level;
+    this.tuning = level.definition.tuning;
+    this.audio = audio;
+
+    // Spawn at a patrol point far from player spawn
+    const farPoint = this.pickFarPatrolPoint(level.spawnPosition);
+    this.position.copy(farPoint);
+    this.model.rig.root.position.copy(this.position);
+  }
+
+  private pickFarPatrolPoint(avoidPos: THREE.Vector3): THREE.Vector3 {
+    const candidates =
+      this.level.patrolPoints.length > 0
+        ? this.level.patrolPoints
+        : [this.level.exitPosition];
+    let best = candidates[0];
+    let bestDist = -1;
+    for (const p of candidates) {
+      const d = p.distanceToSquared(avoidPos);
+      if (d > bestDist) {
+        bestDist = d;
+        best = p;
+      }
+    }
+    return best.clone();
+  }
+
+  setState(next: EntityAIState): void {
+    if (this.aiState === next) return;
+    this.aiState = next;
+    this.stateTimer = 0;
+
+    if (next === 'OBSERVE') {
+      this.observeVariant =
+        Math.random() < 0.35 + this.tuning.unpredictability * 0.4 ? 'DANCE' : 'IDLE';
+      this.audio.playObserveCue();
+    } else if (next === 'CHASE') {
+      this.audio.playChaseStart();
+      this.losLostTimer = 0;
+    } else if (next === 'DISAPPEAR') {
+      this.animator.resetDisappear();
+    }
+  }
+
+  hearNoise(sourcePos: THREE.Vector3, radius: number): void {
+    if (this.isScriptedOverride || this.aiState === 'CHASE' || this.aiState === 'DISAPPEAR') {
+      return;
+    }
+    const dist = this.position.distanceTo(sourcePos);
+    if (dist <= radius) {
+      this.lastKnownPlayerPos = sourcePos.clone();
+      if (this.aiState === 'IDLE' || this.aiState === 'PATROL') {
+        this.setState('INVESTIGATE');
+      }
+    }
+  }
+
+  relocateAwayFrom(playerPos: THREE.Vector3, minDist = 14): void {
+    const cells = this.level.walkableCells;
+    const candidates: THREE.Vector3[] = [];
+    for (const c of cells) {
+      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      if (wp.distanceTo(playerPos) >= minDist) {
+        candidates.push(wp);
+      }
+    }
+    const chosen =
+      candidates.length > 0
+        ? candidates[Math.floor(Math.random() * candidates.length)]
+        : this.pickFarPatrolPoint(playerPos);
+    this.position.copy(chosen);
+    this.model.rig.root.position.copy(this.position);
+    this.model.setOpacity(1);
+    this.animator.resetDisappear();
+    this.currentPath = [];
+    this.setState('PATROL');
+  }
+
+  /**
+   * Lightweight BFS on the level grid so the entity cleanly navigates walls and corners.
+   */
+  private computeGridPath(start: CellCoord, goal: CellCoord): CellCoord[] {
+    if (start.gx === goal.gx && start.gz === goal.gz) return [];
+    const rows = this.level.definition.grid.length;
+    const cols = this.level.definition.grid[0].length;
+    const key = (gx: number, gz: number) => gz * cols + gx;
+
+    const visited = new Uint8Array(rows * cols);
+    const parent = new Int32Array(rows * cols).fill(-1);
+    const queue: number[] = [];
+
+    const startKey = key(start.gx, start.gz);
+    const goalKey = key(goal.gx, goal.gz);
+    visited[startKey] = 1;
+    queue.push(startKey);
+
+    let head = 0;
+    let found = false;
+    while (head < queue.length) {
+      const cur = queue[head++];
+      if (cur === goalKey) {
+        found = true;
+        break;
+      }
+      const cx = cur % cols;
+      const cz = Math.floor(cur / cols);
+
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const nx = cx + dx;
+        const nz = cz + dz;
+        if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
+        if (this.level.isWallCell(nx, nz)) continue;
+        const nk = key(nx, nz);
+        if (visited[nk]) continue;
+        visited[nk] = 1;
+        parent[nk] = cur;
+        queue.push(nk);
+      }
+    }
+
+    if (!found) return [];
+    const path: CellCoord[] = [];
+    let cur = goalKey;
+    while (cur !== startKey && cur !== -1) {
+      path.push({ gx: cur % cols, gz: Math.floor(cur / cols) });
+      cur = parent[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  private moveToward(targetWorld: THREE.Vector3, speed: number, dt: number): boolean {
+    this.pathRecalcTimer -= dt;
+    const myCell = this.level.worldToGrid(this.position);
+    const targetCell = this.level.worldToGrid(targetWorld);
+
+    if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
+      this.currentPath = this.computeGridPath(myCell, targetCell);
+      this.pathRecalcTimer = 0.45;
+    }
+
+    const waypoint =
+      this.currentPath.length > 0
+        ? this.level.gridToWorld(this.currentPath[0].gx, this.currentPath[0].gz, 0)
+        : targetWorld;
+
+    const dx = waypoint.x - this.position.x;
+    const dz = waypoint.z - this.position.z;
+    const dist = Math.hypot(dx, dz);
+
+    if (dist < 0.35) {
+      if (this.currentPath.length > 0) {
+        this.currentPath.shift();
+        return false;
+      }
+      return true;
+    }
+
+    const nx = dx / dist;
+    const nz = dz / dist;
+    this.position.x += nx * speed * dt;
+    this.position.z += nz * speed * dt;
+    this.level.resolveCircleCollision(this.position, 0.38);
+
+    const desiredYaw = Math.atan2(nx, nz);
+    this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-9 * dt));
+    return false;
+  }
+
+  facePosition(targetPos: THREE.Vector3, dt: number): void {
+    const dx = targetPos.x - this.position.x;
+    const dz = targetPos.z - this.position.z;
+    if (dx * dx + dz * dz < 0.0001) return;
+    const desiredYaw = Math.atan2(dx, dz);
+    this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-10 * dt));
+  }
+
+  update(
+    dt: number,
+    player: PlayerSnapshot,
+    cameraPos: THREE.Vector3
+  ): { caughtPlayer: boolean; distanceToPlayer: number } {
+    const distToPlayer = Math.hypot(
+      player.position.x - this.position.x,
+      player.position.z - this.position.z
+    );
+
+    if (this.isScriptedOverride) {
+      this.model.rig.root.position.copy(this.position);
+      this.model.rig.root.rotation.y = this.yaw;
+      this.animator.update(dt, cameraPos);
+      return { caughtPlayer: false, distanceToPlayer: distToPlayer };
+    }
+
+    this.stateTimer += dt;
+
+    // 1. Fair Line-of-Sight + Lighting + Stealth perception
+    const stealthMult =
+      (player.flashlightOn ? 1.15 : 0.62) * (player.isCrouching ? 0.72 : 1.0);
+    const effectiveSight = this.tuning.sightRange * stealthMult;
+
+    const entityEye = new THREE.Vector3(this.position.x, 1.75, this.position.z);
+    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+    this.hasLineOfSightToPlayer =
+      distToPlayer <= effectiveSight &&
+      this.level.hasLineOfSight(entityEye, playerEye);
+
+    // 2. Hearing perception (player movement & sprint noise)
+    const effectiveHearing = this.tuning.hearingRange * player.noiseLevel;
+    if (
+      distToPlayer <= effectiveHearing &&
+      this.aiState !== 'CHASE' &&
+      this.aiState !== 'DISAPPEAR'
+    ) {
+      this.lastKnownPlayerPos = player.position.clone();
+      if (this.aiState === 'PATROL' || this.aiState === 'IDLE') {
+        this.setState('INVESTIGATE');
+      }
+    }
+
+    if (this.hasLineOfSightToPlayer) {
+      this.lastKnownPlayerPos = player.position.clone();
+      this.losLostTimer = 0;
+      this.detectionProgress += dt * (distToPlayer < 8 ? 1.8 : 0.9);
+    } else {
+      this.losLostTimer += dt;
+      this.detectionProgress = Math.max(0, this.detectionProgress - dt * 0.5);
+    }
+
+    // 3. State machine transitions & locomotion
+    let caughtPlayer = false;
+
+    switch (this.aiState) {
+      case 'IDLE': {
+        this.animator.setState('IDLE');
+        if (this.hasLineOfSightToPlayer) {
+          this.facePosition(player.position, dt);
+          if (this.detectionProgress >= this.tuning.reactionDelay) {
+            this.setState(
+              Math.random() < this.tuning.stalkAggression ? 'STALK' : 'OBSERVE'
+            );
+          }
+        } else if (this.stateTimer > 3.2) {
+          this.setState('PATROL');
+        }
+        break;
+      }
+
+      case 'PATROL': {
+        this.animator.setState('SNEAK');
+        const waypoints =
+          this.level.patrolPoints.length > 0
+            ? this.level.patrolPoints
+            : [this.level.exitPosition];
+        const target = waypoints[this.patrolIndex % waypoints.length];
+        const arrived = this.moveToward(target, this.tuning.patrolSpeed, dt);
+        if (arrived) {
+          this.patrolIndex = (this.patrolIndex + 1) % waypoints.length;
+          if (Math.random() < 0.45) {
+            this.setState('IDLE');
+          }
+        }
+
+        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
+          if (
+            distToPlayer < 9 &&
+            Math.random() < this.tuning.stalkAggression * 0.75
+          ) {
+            this.setState('CHASE');
+          } else {
+            this.setState(Math.random() < 0.55 ? 'OBSERVE' : 'STALK');
+          }
+        }
+        break;
+      }
+
+      case 'INVESTIGATE': {
+        this.animator.setState('SNEAK');
+        const dest = this.lastKnownPlayerPos ?? player.position;
+        const arrived = this.moveToward(dest, this.tuning.sneakSpeed, dt);
+        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
+          this.setState(
+            Math.random() < this.tuning.stalkAggression ? 'CHASE' : 'STALK'
+          );
+        } else if (arrived || this.stateTimer > 8) {
+          this.setState('SEARCH');
+        }
+        break;
+      }
+
+      case 'OBSERVE': {
+        this.animator.setState(this.observeVariant);
+        this.facePosition(player.position, dt);
+
+        // If player shines beam right at it or closes in, it either disappears or stalks/chases!
+        const toEntity = new THREE.Vector3()
+          .subVectors(this.position, player.position)
+          .normalize();
+        const playerLookingAt = player.forward.dot(toEntity) > 0.72;
+
+        if (distToPlayer < 5.2 && this.hasLineOfSightToPlayer) {
+          if (Math.random() < this.tuning.stalkAggression * 0.65) {
+            this.setState('CHASE');
+          } else {
+            this.setState('DISAPPEAR');
+          }
+        } else if (
+          (playerLookingAt && this.stateTimer > 2.4 && Math.random() < 0.35) ||
+          this.stateTimer > 6.0
+        ) {
+          this.setState(
+            Math.random() < this.tuning.stalkAggression ? 'STALK' : 'DISAPPEAR'
+          );
+        }
+        break;
+      }
+
+      case 'STALK': {
+        this.animator.setState('SNEAK');
+        const target = this.lastKnownPlayerPos ?? player.position;
+        this.moveToward(target, this.tuning.sneakSpeed, dt);
+
+        if (this.hasLineOfSightToPlayer) {
+          // On later levels or when close, stalking escalates into chase!
+          if (
+            distToPlayer < 6.2 ||
+            (this.stateTimer > 5.5 && Math.random() < this.tuning.stalkAggression)
+          ) {
+            this.setState('CHASE');
+          }
+        } else if (this.losLostTimer > 4.5) {
+          this.setState('SEARCH');
+        }
+        break;
+      }
+
+      case 'CHASE': {
+        this.animator.setState('SPRINT');
+        const target = this.hasLineOfSightToPlayer
+          ? player.position
+          : this.lastKnownPlayerPos ?? player.position;
+
+        this.moveToward(target, this.tuning.chaseSpeed, dt);
+
+        if (distToPlayer < 1.35 && this.hasLineOfSightToPlayer) {
+          caughtPlayer = true;
+          this.setState('DISAPPEAR');
+        } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > 2.2) {
+          // Never cheats through walls: transitions to SEARCH at last known position!
+          this.setState('SEARCH');
+        } else if (this.stateTimer > this.tuning.chaseDuration) {
+          this.setState('DISAPPEAR');
+        }
+        break;
+      }
+
+      case 'SEARCH': {
+        this.animator.setState('SNEAK');
+        if (this.lastKnownPlayerPos) {
+          const arrived = this.moveToward(
+            this.lastKnownPlayerPos,
+            this.tuning.patrolSpeed * 1.1,
+            dt
+          );
+          if (arrived) {
+            this.searchTimer += dt;
+            this.yaw += Math.sin(this.stateTimer * 2.4) * 1.8 * dt;
+          }
+        }
+        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay * 0.7) {
+          this.setState('CHASE');
+        } else if (this.stateTimer > 6.5 || this.searchTimer > 2.8) {
+          this.searchTimer = 0;
+          this.setState(Math.random() < 0.4 ? 'DISAPPEAR' : 'PATROL');
+        }
+        break;
+      }
+
+      case 'DISAPPEAR': {
+        this.animator.setState('DISAPPEAR');
+        if (this.animator.disappearProgress >= 1) {
+          this.relocateAwayFrom(player.position, 14);
+        }
+        break;
+      }
+    }
+
+    // Strange clicking/scraping movement audio synced to locomotion
+    const animState = this.animator.getState();
+    if (animState === 'SNEAK' || animState === 'SPRINT') {
+      this.stepAudioTimer -= dt;
+      if (this.stepAudioTimer <= 0) {
+        this.stepAudioTimer = animState === 'SPRINT' ? 0.34 : 0.65;
+        this.audio.playEntityStep(distToPlayer);
+      }
+    }
+
+    this.model.rig.root.position.copy(this.position);
+    this.model.rig.root.rotation.y = this.yaw;
+    this.animator.update(dt, cameraPos);
+
+    return { caughtPlayer, distanceToPlayer: distToPlayer };
+  }
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
