@@ -196,6 +196,7 @@ export class GameEngine {
 
   private startIntro(startSector1After: boolean): void {
     this.cleanupLevel();
+    this.uiRoot.innerHTML = '';
     this.mode = 'intro';
     this.isTestModeSession = false;
     this.player.setEnabled(false);
