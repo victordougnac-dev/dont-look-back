@@ -76,6 +76,17 @@ export class ScareDirector {
     if (this.activeScare) {
       flickerBoost = this.updateActiveScare(dt, player, flashlight, camera);
     } else if (
+      this.ai.pendingCornerAmbush &&
+      this.ai.aiState !== 'DISAPPEAR' &&
+      this.ai.aiState !== 'CHASE' &&
+      this.graceTimer <= 0
+    ) {
+      // After a mid-chase disappearance, set up an ambush around an upcoming blind corner!
+      this.ai.pendingCornerAmbush = false;
+      if (this.startScare('CORNER_AMBUSH', player, flashlight)) {
+        this.scareCooldown = tuning.minScareCooldown;
+      }
+    } else if (
       this.graceTimer <= 0 &&
       this.scareCooldown <= 0 &&
       this.ai.aiState !== 'CHASE'
@@ -86,7 +97,7 @@ export class ScareDirector {
           tuning.minScareCooldown +
           Math.random() * (tuning.maxScareCooldown - tuning.minScareCooldown);
       } else {
-        this.scareCooldown = 2.5; // Retry soon when geometry is favorable
+        this.scareCooldown = 2.5;
       }
     }
 
@@ -126,24 +137,28 @@ export class ScareDirector {
       // Fallback: place directly ahead in visible space so manual test always demonstrates the scare
       const fallbackPos = player.position
         .clone()
-        .addScaledVector(player.forward, type === 'BEHIND_YOU' ? -4.2 : 6.0);
+        .addScaledVector(player.forward, type === 'BEHIND_YOU' ? -4.2 : 5.2);
       fallbackPos.y = 0;
       this.level.resolveCircleCollision(fallbackPos, 0.45);
-      this.spawnScripted(
-        fallbackPos,
-        player.position,
-        type === 'SUDDEN_CLOSE' ? 'SCARE' : type === 'DISTANT_OBSERVATION' ? 'DANCE' : 'IDLE'
-      );
+      const anim =
+        type === 'SUDDEN_CLOSE'
+          ? 'SCARE'
+          : type === 'DISTANT_OBSERVATION'
+          ? 'DANCE'
+          : type === 'CORNER_CROUCH'
+          ? 'SNEAK'
+          : 'IDLE';
+      this.spawnScripted(fallbackPos, player.position, anim);
       this.activeScare = {
         type,
         elapsed: 0,
-        duration: type === 'SUDDEN_CLOSE' ? 1.5 : 3.2,
+        duration: type === 'SUDDEN_CLOSE' ? 1.5 : 3.4,
         startPos: fallbackPos,
         triggeredPeak: false,
         flickerPhase: 0,
       };
       if (type === 'THE_FLICKER') flashlight.triggerEventFlicker(2.4, 0.9);
-      this.audio.playScareSting(type === 'SUDDEN_CLOSE');
+      this.audio.playScareSting(type === 'SUDDEN_CLOSE' || type === 'CORNER_AMBUSH');
       return true;
     }
     return true;
@@ -328,6 +343,41 @@ export class ScareDirector {
     return spot;
   }
 
+  private findBlindCornerAhead(
+    player: PlayerSnapshot,
+    minDist: number,
+    maxDist: number
+  ): THREE.Vector3 | null {
+    const candidates: THREE.Vector3[] = [];
+    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+
+    for (const c of this.level.walkableCells) {
+      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const toCell = new THREE.Vector3().subVectors(wp, player.position);
+      const dist = Math.hypot(toCell.x, toCell.z);
+      if (dist < minDist || dist > maxDist) continue;
+      toCell.y = 0;
+      toCell.normalize();
+      if (player.forward.dot(toCell) < 0.25) continue;
+
+      // Must be hidden around a corner (NOT directly visible in open hallway!)
+      const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      if (this.level.hasLineOfSight(playerEye, cellEye)) continue;
+
+      // Adjacent to a wall corner
+      const hasWallNeighbor =
+        this.level.isWallCell(c.gx + 1, c.gz) ||
+        this.level.isWallCell(c.gx - 1, c.gz) ||
+        this.level.isWallCell(c.gx, c.gz + 1) ||
+        this.level.isWallCell(c.gx, c.gz - 1);
+      if (hasWallNeighbor) {
+        candidates.push(wp);
+      }
+    }
+    if (candidates.length === 0) return null;
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
   private startScare(
     type: ScareEventType,
     player: PlayerSnapshot,
@@ -400,6 +450,38 @@ export class ScareDirector {
         return true;
       }
 
+      case 'CORNER_AMBUSH': {
+        const pos = this.findBlindCornerAhead(player, 5.5, 13.5);
+        if (!pos) return false;
+        this.spawnScripted(pos, player.position, 'IDLE');
+        this.activeScare = {
+          type,
+          elapsed: 0,
+          duration: 7.0,
+          startPos: pos,
+          triggeredPeak: false,
+          flickerPhase: 0,
+        };
+        return true;
+      }
+
+      case 'CORNER_CROUCH': {
+        const pos =
+          this.findBlindCornerAhead(player, 5.0, 12.0) ??
+          this.findPeekerSpot(player);
+        if (!pos) return false;
+        this.spawnScripted(pos, player.position, 'SNEAK');
+        this.activeScare = {
+          type,
+          elapsed: 0,
+          duration: 5.5,
+          startPos: pos,
+          triggeredPeak: false,
+          flickerPhase: 0,
+        };
+        return true;
+      }
+
       case 'BEHIND_YOU': {
         const pos = this.findBehindPlayerSpot(player, 3.8, 7.5);
         if (!pos) return false;
@@ -458,6 +540,7 @@ export class ScareDirector {
       case 'SUDDEN_CLOSE': {
         const pos = this.findVisibleWalkableAhead(player, 3.2, 5.2, true);
         if (!pos) return false;
+        this.audio.playPreJumpscareCue();
         this.spawnScripted(pos, player.position, 'SCARE');
         this.activeScare = {
           type,
@@ -516,7 +599,10 @@ export class ScareDirector {
     const toEntity = new THREE.Vector3()
       .subVectors(this.ai.position, player.position)
       .normalize();
-    const playerLooking = player.forward.dot(toEntity) > 0.76;
+    const playerLooking = player.forward.dot(toEntity) > 0.72;
+    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+    const entityEye = new THREE.Vector3(this.ai.position.x, 1.75, this.ai.position.z);
+    const hasLOS = this.level.hasLineOfSight(playerEye, entityEye);
 
     switch (scare.type) {
       case 'QUICK_CROSSING': {
@@ -531,12 +617,49 @@ export class ScareDirector {
       }
 
       case 'THE_PEEKER': {
-        // Subtle leaning tilt around corner
         this.ai.yaw = Math.atan2(
           camera.position.x - this.ai.position.x,
           camera.position.z - this.ai.position.z
         );
         if ((playerLooking && scare.elapsed > 0.85) || distToPlayer < 3.6) {
+          this.ai.animator.setState('DISAPPEAR');
+        }
+        break;
+      }
+
+      case 'CORNER_AMBUSH': {
+        this.ai.yaw = Math.atan2(
+          camera.position.x - this.ai.position.x,
+          camera.position.z - this.ai.position.z
+        );
+        // Triggers the instant player turns the corner and sees it!
+        if (!scare.triggeredPeak && hasLOS && playerLooking && distToPlayer < 7.5) {
+          scare.triggeredPeak = true;
+          scare.elapsed = Math.max(scare.elapsed, scare.duration - 1.35);
+          this.ai.animator.setState('SCARE');
+          this.audio.playScareSting(true);
+          this.hud.triggerScareFlash(220);
+          flashlight.triggerEventFlicker(0.85, 0.85);
+        } else if (scare.triggeredPeak && scare.elapsed > scare.duration - 0.55) {
+          this.ai.animator.setState('DISAPPEAR');
+        }
+        break;
+      }
+
+      case 'CORNER_CROUCH': {
+        this.ai.yaw = Math.atan2(
+          camera.position.x - this.ai.position.x,
+          camera.position.z - this.ai.position.z
+        );
+        if (!scare.triggeredPeak && hasLOS && playerLooking && distToPlayer < 6.8) {
+          scare.triggeredPeak = true;
+          scare.elapsed = Math.max(scare.elapsed, scare.duration - 1.5);
+          this.audio.playScareSting(false);
+          this.ai.animator.setState('IDLE');
+        } else if (
+          (scare.triggeredPeak && scare.elapsed > scare.duration - 0.6) ||
+          distToPlayer < 3.1
+        ) {
           this.ai.animator.setState('DISAPPEAR');
         }
         break;
@@ -548,7 +671,6 @@ export class ScareDirector {
           camera.position.x - this.ai.position.x,
           camera.position.z - this.ai.position.z
         );
-        // Often disappears before the player can approach!
         if (distToPlayer < 5.5 || scare.elapsed > scare.duration - 0.65) {
           this.ai.animator.setState('DISAPPEAR');
         }
@@ -577,7 +699,6 @@ export class ScareDirector {
 
       case 'THE_FLICKER': {
         flickerBoost = 0.9;
-        // Advances closer during the dark flicker bursts!
         if (scare.endPos && scare.elapsed > 0.7 && !scare.triggeredPeak) {
           scare.triggeredPeak = true;
           this.ai.position.copy(scare.endPos);
@@ -624,7 +745,6 @@ export class ScareDirector {
     this.ai.isScriptedOverride = false;
     this.graceTimer = 2.8;
 
-    // On Levels 3+, rare chance a close scare escalates into a brief chase
     if (
       finished &&
       (finished.type === 'SUDDEN_CLOSE' || finished.type === 'FALSE_SAFE_ROOM') &&
@@ -636,7 +756,7 @@ export class ScareDirector {
       this.ai.setState('CHASE');
       flashlight.triggerEventFlicker(0.6, 0.5);
     } else {
-      this.ai.relocateAwayFrom(player.position, 12);
+      this.ai.relocateHiddenFromPlayer(player, 11, false);
     }
   }
 }

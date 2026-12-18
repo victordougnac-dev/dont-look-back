@@ -5,8 +5,18 @@ import {
   FluorescentFixture,
   GraphicsQuality,
   LevelDefinition,
+  PropCollider,
 } from '../types';
 import { ProceduralTextures } from './ProceduralTextures';
+import { PropBuilder } from './PropBuilder';
+
+export interface LockedDoorRef {
+  gx: number;
+  gz: number;
+  mesh: THREE.Mesh;
+  unlocked: boolean;
+  position: THREE.Vector3;
+}
 
 export interface BuiltLevel {
   definition: LevelDefinition;
@@ -19,9 +29,11 @@ export interface BuiltLevel {
   safeRoomCells: CellCoord[];
   walkableCells: CellCoord[];
   collectibles: CollectibleSpawn[];
+  lockedDoors: LockedDoorRef[];
   fixtures: FluorescentFixture[];
   lightPool: THREE.PointLight[];
   isWallCell: (gx: number, gz: number) => boolean;
+  isBlockedCell: (gx: number, gz: number) => boolean;
   isSafeCell: (gx: number, gz: number) => boolean;
   worldToGrid: (pos: THREE.Vector3) => CellCoord;
   gridToWorld: (gx: number, gz: number, y?: number) => THREE.Vector3;
@@ -30,6 +42,7 @@ export interface BuiltLevel {
   updateLights: (dt: number, playerPos: THREE.Vector3, eventFlickerBoost: number) => void;
   setFuseActivatedVisual: (collectible: CollectibleSpawn) => void;
   setExitUnlockedVisual: (unlocked: boolean) => void;
+  unlockDoor: (door: LockedDoorRef) => void;
   dispose: () => void;
 }
 
@@ -39,6 +52,7 @@ export function buildLevel(
   quality: GraphicsQuality
 ): BuiltLevel {
   const group = new THREE.Group();
+  const propBuilder = new PropBuilder();
   const { grid, cellSize, wallHeight } = definition;
   const rows = grid.length;
   const cols = grid[0].length;
@@ -52,37 +66,69 @@ export function buildLevel(
   );
   group.add(ambient);
 
-  const hemi = new THREE.HemisphereLight(0x324034, 0x090b09, 0.52);
+  const hemi = new THREE.HemisphereLight(0x344436, 0x080a08, 0.48);
   group.add(hemi);
 
-  const wallTex = ProceduralTextures.getWallTexture(definition.wallTint);
-  const floorTex = ProceduralTextures.getFloorTexture(definition.floorTint);
-  floorTex.repeat.set(cols, rows);
-  const ceilTex = ProceduralTextures.getCeilingTexture(definition.ceilingTint);
-  ceilTex.repeat.set(cols, rows);
+  const useBump = quality !== 'low';
+  const wallBump = useBump ? ProceduralTextures.getWallBumpMap() : null;
+  const floorBump = useBump ? ProceduralTextures.getFloorBumpMap() : null;
 
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: wallTex,
-    roughness: 0.92,
-    metalness: 0.04,
-  });
+  const wallMats = ([0, 1, 2] as const).map(
+    (v) =>
+      new THREE.MeshStandardMaterial({
+        map: ProceduralTextures.getWallTexture(definition.wallTint, v),
+        bumpMap: wallBump,
+        bumpScale: useBump ? 0.045 : 0,
+        roughness: v === 1 ? 0.94 : 0.88,
+        metalness: v === 1 ? 0.06 : 0.03,
+      })
+  );
+
+  const floorTex = ProceduralTextures.getFloorTexture(
+    definition.floorTint,
+    Boolean(definition.industrialFloor)
+  );
+  floorTex.repeat.set(cols, rows);
+  if (floorBump) floorBump.repeat.set(cols, rows);
 
   const floorMat = new THREE.MeshStandardMaterial({
     map: floorTex,
-    roughness: 0.86,
-    metalness: 0.06,
+    bumpMap: floorBump,
+    bumpScale: useBump ? 0.028 : 0,
+    roughness: 0.84,
+    metalness: 0.07,
   });
 
+  const ceilTex = ProceduralTextures.getCeilingTexture(definition.ceilingTint);
+  ceilTex.repeat.set(cols, rows);
   const ceilMat = new THREE.MeshStandardMaterial({
     map: ceilTex,
     roughness: 0.95,
-    metalness: 0.02,
+    metalness: 0.03,
   });
 
+  const safeFloorTex = ProceduralTextures.getFloorTexture(0x2f3c3c, false);
+  safeFloorTex.repeat.set(1, 1);
   const safeFloorMat = new THREE.MeshStandardMaterial({
-    map: ProceduralTextures.getFloorTexture(0x2f3b3b),
+    map: safeFloorTex,
+    roughness: 0.72,
+    metalness: 0.1,
+  });
+
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x1a1e1b,
     roughness: 0.78,
-    metalness: 0.08,
+    metalness: 0.25,
+  });
+  const ductMat = new THREE.MeshStandardMaterial({
+    color: 0x2c322f,
+    roughness: 0.55,
+    metalness: 0.5,
+  });
+  const pipeMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3128,
+    roughness: 0.65,
+    metalness: 0.42,
   });
 
   // Floor & ceiling planes spanning whole grid
@@ -112,10 +158,14 @@ export function buildLevel(
     return grid[gz][gx] === '#';
   };
 
-  const isSafeCell = (gx: number, gz: number): boolean => {
-    if (gz < 0 || gz >= rows || gx < 0 || gx >= cols) return false;
-    const ch = grid[gz][gx];
-    return ch === 'R' || (ch === 'L' && isSafeNeighbor(gx, gz));
+  const lockedDoors: LockedDoorRef[] = [];
+
+  const isBlockedCell = (gx: number, gz: number): boolean => {
+    if (isWallCell(gx, gz)) return true;
+    for (const d of lockedDoors) {
+      if (!d.unlocked && d.gx === gx && d.gz === gz) return true;
+    }
+    return false;
   };
 
   const isSafeNeighbor = (gx: number, gz: number): boolean => {
@@ -134,8 +184,35 @@ export function buildLevel(
     return false;
   };
 
-  // Count wall cells to use a single InstancedMesh for ultra-fast Chromebook rendering!
-  const wallCoords: CellCoord[] = [];
+  const isSafeCell = (gx: number, gz: number): boolean => {
+    if (gz < 0 || gz >= rows || gx < 0 || gx >= cols) return false;
+    const ch = grid[gz][gx];
+    return ch === 'R' || (ch === 'L' && isSafeNeighbor(gx, gz));
+  };
+
+  // Find adjacent wall direction so props/signs hug walls cleanly
+  const findWallFacing = (gx: number, gz: number): { dx: number; dz: number; rotY: number } | null => {
+    const dirs: [number, number, number][] = [
+      [0, -1, 0],
+      [1, 0, -Math.PI / 2],
+      [0, 1, Math.PI],
+      [-1, 0, Math.PI / 2],
+    ];
+    for (const [dx, dz, rotY] of dirs) {
+      if (isWallCell(gx + dx, gz + dz)) {
+        return { dx, dz, rotY };
+      }
+    }
+    return null;
+  };
+
+  const wallVariants: [CellCoord[], CellCoord[], CellCoord[]] = [[], [], []];
+  const cornerTrimPositions: THREE.Vector3[] = [];
+  const beamPositions: THREE.Vector3[] = [];
+  const ductPositions: { pos: THREE.Vector3; rotY: number }[] = [];
+  const pipePositions: { pos: THREE.Vector3; rotY: number }[] = [];
+  const propColliders: PropCollider[] = [];
+
   let spawnPosition = new THREE.Vector3(cellSize, 0, cellSize);
   let exitPosition = new THREE.Vector3(cellSize * 2, 0, cellSize * 2);
   const patrolPoints: THREE.Vector3[] = [];
@@ -167,6 +244,20 @@ export function buildLevel(
   });
   const fuseLeverGeo = new THREE.BoxGeometry(0.09, 0.22, 0.09);
 
+  const keycardMat = new THREE.MeshStandardMaterial({
+    color: 0x62e6ff,
+    emissive: 0x28b8db,
+    emissiveIntensity: 1.4,
+    roughness: 0.25,
+  });
+
+  const lorePaperMat = new THREE.MeshStandardMaterial({
+    color: 0xe6e0c2,
+    emissive: 0x5c5334,
+    emissiveIntensity: 0.65,
+    roughness: 0.85,
+  });
+
   const tubeGeo = new THREE.BoxGeometry(1.15, 0.05, 0.16);
   const fixtureFrameGeo = new THREE.BoxGeometry(1.24, 0.06, 0.24);
   const fixtureFrameMat = new THREE.MeshStandardMaterial({
@@ -175,20 +266,95 @@ export function buildLevel(
   });
 
   let collectIdx = 0;
+  let loreIdx = 0;
+  let roomNum = 101 + definition.id * 100;
 
   for (let gz = 0; gz < rows; gz++) {
     for (let gx = 0; gx < cols; gx++) {
       const ch = grid[gz][gx];
       if (ch === '#') {
-        wallCoords.push({ gx, gz });
+        const variant = ((gx * 7 + gz * 13) % 3) as 0 | 1 | 2;
+        wallVariants[variant].push({ gx, gz });
+
+        // Add subtle corner pilaster columns where wall corners meet walkable space
+        const openN = !isWallCell(gx, gz - 1);
+        const openS = !isWallCell(gx, gz + 1);
+        const openW = !isWallCell(gx - 1, gz);
+        const openE = !isWallCell(gx + 1, gz);
+        const half = cellSize / 2;
+        if ((openN || openS) && (openW || openE)) {
+          const cx = gx * cellSize + (openE ? half : -half);
+          const cz = gz * cellSize + (openS ? half : -half);
+          cornerTrimPositions.push(new THREE.Vector3(cx, wallHeight / 2, cz));
+        }
         continue;
       }
 
       walkableCells.push({ gx, gz });
       const worldPos = gridToWorld(gx, gz, 0);
+      const wallFacing = findWallFacing(gx, gz);
+
+      // Constructed ceiling beams & corridor ducts/pipes
+      if ((gx + gz) % 2 === 0) {
+        beamPositions.push(new THREE.Vector3(worldPos.x, wallHeight - 0.06, worldPos.z));
+      }
+      if (gx % 3 === 0 && !isWallCell(gx, gz - 1) && !isWallCell(gx, gz + 1)) {
+        ductPositions.push({
+          pos: new THREE.Vector3(worldPos.x, wallHeight - 0.17, worldPos.z),
+          rotY: 0,
+        });
+      } else if (gz % 3 === 0 && !isWallCell(gx - 1, gz) && !isWallCell(gx + 1, gz)) {
+        pipePositions.push({
+          pos: new THREE.Vector3(worldPos.x + 0.55, wallHeight - 0.14, worldPos.z),
+          rotY: Math.PI / 2,
+        });
+      }
+
+      // Deterministic wall signs, electrical conduit boxes & scattered papers
+      if (wallFacing && ch === '.') {
+        const hash = (gx * 31 + gz * 17) % 29;
+        const wallEdge = new THREE.Vector3(
+          worldPos.x + wallFacing.dx * (cellSize * 0.48),
+          0,
+          worldPos.z + wallFacing.dz * (cellSize * 0.48)
+        );
+        if (hash === 3) {
+          propBuilder.buildElectricalPanel(group, wallEdge, wallFacing.rotY);
+        } else if (hash === 7) {
+          propBuilder.buildWallSign(
+            group,
+            wallEdge,
+            wallFacing.rotY,
+            `${definition.sectorCode} • RM ${roomNum++}`,
+            '#9c7a32'
+          );
+        } else if (hash === 13) {
+          propBuilder.buildScatteredFloorPapers(group, worldPos);
+        } else if (hash === 19 && quality !== 'low') {
+          const shelfPos = new THREE.Vector3(
+            worldPos.x + wallFacing.dx * (cellSize * 0.34),
+            0,
+            worldPos.z + wallFacing.dz * (cellSize * 0.34)
+          );
+          propBuilder.buildShelfUnit(group, propColliders, shelfPos, wallFacing.rotY);
+        }
+      }
 
       if (ch === 'S') {
         spawnPosition = worldPos.clone();
+        if (wallFacing) {
+          propBuilder.buildWallSign(
+            group,
+            new THREE.Vector3(
+              worldPos.x + wallFacing.dx * (cellSize * 0.48),
+              0,
+              worldPos.z + wallFacing.dz * (cellSize * 0.48)
+            ),
+            wallFacing.rotY,
+            definition.sectorCode,
+            '#558f3c'
+          );
+        }
       } else if (ch === 'E') {
         exitPosition = worldPos.clone();
       } else if (ch === 'P') {
@@ -202,6 +368,169 @@ export function buildLevel(
         patch.rotation.x = -Math.PI / 2;
         patch.position.set(worldPos.x, 0.008, worldPos.z);
         group.add(patch);
+        if (wallFacing && (gx + gz) % 2 === 0) {
+          propBuilder.buildWallSign(
+            group,
+            new THREE.Vector3(
+              worldPos.x + wallFacing.dx * (cellSize * 0.48),
+              0,
+              worldPos.z + wallFacing.dz * (cellSize * 0.48)
+            ),
+            wallFacing.rotY,
+            'SAFE ZONE',
+            '#3d918b'
+          );
+        }
+      } else if (ch === 'G') {
+        // Industrial generator / power unit tucked cleanly near wall if present
+        const offset = wallFacing
+          ? new THREE.Vector3(
+              wallFacing.dx * (cellSize * 0.24),
+              0,
+              wallFacing.dz * (cellSize * 0.24)
+            )
+          : new THREE.Vector3(0, 0, 0);
+        propBuilder.buildGenerator(
+          group,
+          propColliders,
+          worldPos.clone().add(offset),
+          wallFacing?.rotY ?? 0
+        );
+        if (wallFacing) {
+          propBuilder.buildWallSign(
+            group,
+            new THREE.Vector3(
+              worldPos.x + wallFacing.dx * (cellSize * 0.48),
+              0,
+              worldPos.z + wallFacing.dz * (cellSize * 0.48)
+            ),
+            wallFacing.rotY,
+            'GENERATOR',
+            '#b87a24'
+          );
+        }
+      } else if (ch === 'M') {
+        // Security / Control Desk with Surveillance Monitors
+        const offset = wallFacing
+          ? new THREE.Vector3(
+              wallFacing.dx * (cellSize * 0.26),
+              0,
+              wallFacing.dz * (cellSize * 0.26)
+            )
+          : new THREE.Vector3(0, 0, 0);
+        propBuilder.buildSecurityDesk(
+          group,
+          propColliders,
+          worldPos.clone().add(offset),
+          wallFacing?.rotY ?? 0
+        );
+        if (wallFacing) {
+          propBuilder.buildWallSign(
+            group,
+            new THREE.Vector3(
+              worldPos.x + wallFacing.dx * (cellSize * 0.48),
+              0,
+              worldPos.z + wallFacing.dz * (cellSize * 0.48)
+            ),
+            wallFacing.rotY,
+            'SECURITY',
+            '#3c8a56'
+          );
+        }
+      } else if (ch === 'H') {
+        // Abandoned Office Desk or Storage Shelf
+        const offset = wallFacing
+          ? new THREE.Vector3(
+              wallFacing.dx * (cellSize * 0.28),
+              0,
+              wallFacing.dz * (cellSize * 0.28)
+            )
+          : new THREE.Vector3(0, 0, 0);
+        if ((gx + gz) % 2 === 0) {
+          propBuilder.buildDeskStation(
+            group,
+            propColliders,
+            worldPos.clone().add(offset),
+            wallFacing?.rotY ?? 0,
+            true
+          );
+        } else {
+          propBuilder.buildShelfUnit(
+            group,
+            propColliders,
+            worldPos.clone().add(offset),
+            wallFacing?.rotY ?? 0
+          );
+        }
+      } else if (ch === 'D') {
+        // Locked maintenance door across a 1-cell doorway
+        const horiz = isWallCell(gx - 1, gz) && isWallCell(gx + 1, gz);
+        const rotY = horiz ? 0 : Math.PI / 2;
+        const doorMesh = propBuilder.buildDoorFrame(
+          group,
+          worldPos,
+          rotY,
+          cellSize,
+          wallHeight,
+          true
+        );
+        if (doorMesh) {
+          lockedDoors.push({
+            gx,
+            gz,
+            mesh: doorMesh,
+            unlocked: false,
+            position: worldPos.clone(),
+          });
+        }
+      } else if (ch === 'C') {
+        const cardGroup = new THREE.Group();
+        cardGroup.position.set(worldPos.x, 0.42, worldPos.z);
+        const card = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.02), keycardMat);
+        cardGroup.add(card);
+        group.add(cardGroup);
+        collectibles.push({
+          id: `key-${collectIdx++}`,
+          kind: 'keycard',
+          position: worldPos.clone(),
+          collected: false,
+          mesh: cardGroup,
+        });
+      } else if (ch === 'N') {
+        // Discoverable document / security log resting on a small crate/table
+        const noteDef = definition.loreNotes?.[loreIdx] ?? {
+          title: `Log #${loreIdx + 1}`,
+          category: 'MEMO' as const,
+          body: 'Unexplained footsteps reported down the corridor. Lights keep failing near sector junctions.',
+        };
+        loreIdx++;
+
+        const nGroup = new THREE.Group();
+        nGroup.position.set(worldPos.x, 0, worldPos.z);
+
+        const stand = new THREE.Mesh(
+          new THREE.BoxGeometry(0.48, 0.62, 0.42),
+          fuseBaseMat
+        );
+        stand.position.y = 0.31;
+        nGroup.add(stand);
+
+        const paper = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.34), lorePaperMat);
+        paper.position.set(0, 0.635, 0);
+        paper.rotation.y = 0.25;
+        nGroup.add(paper);
+
+        group.add(nGroup);
+        collectibles.push({
+          id: `lore-${collectIdx++}`,
+          kind: 'lore',
+          position: worldPos.clone(),
+          collected: false,
+          mesh: nGroup,
+          loreTitle: noteDef.title,
+          loreBody: noteDef.body,
+          loreCategory: noteDef.category,
+        });
       } else if (ch === 'B') {
         const bGroup = new THREE.Group();
         bGroup.position.set(worldPos.x, 0.32, worldPos.z);
@@ -241,7 +570,6 @@ export function buildLevel(
         const box = new THREE.Mesh(fuseBoxGeo, fuseBaseMat);
         fGroup.add(box);
 
-        // Readable status LED (amber-red unpowered, bright green activated)
         const ledMat = new THREE.MeshStandardMaterial({
           color: 0xff5a36,
           emissive: 0xff4422,
@@ -270,57 +598,141 @@ export function buildLevel(
 
       if (ch === 'L') {
         const safe = isSafeNeighbor(gx, gz);
+        const isBroken = !safe && (gx * 5 + gz * 9) % 11 === 0;
         const tubeMat = new THREE.MeshStandardMaterial({
-          color: safe ? 0xd9f2ef : 0xd0e2c8,
-          emissive: safe ? 0xa3dad5 : 0x9ec494,
-          emissiveIntensity: safe ? 1.45 : 1.05,
+          color: isBroken ? 0x262926 : safe ? 0xd9f2ef : 0xd0e2c8,
+          emissive: isBroken ? 0x050505 : safe ? 0xa3dad5 : 0x9ec494,
+          emissiveIntensity: isBroken ? 0.05 : safe ? 1.45 : 1.05,
         });
         const housing = new THREE.Mesh(fixtureFrameGeo, fixtureFrameMat);
         housing.position.set(worldPos.x, wallHeight - 0.03, worldPos.z);
         group.add(housing);
 
         const tube = new THREE.Mesh(tubeGeo, tubeMat);
-        tube.position.set(worldPos.x, wallHeight - 0.065, worldPos.z);
+        tube.position.set(worldPos.x, wallHeight - (isBroken ? 0.14 : 0.065), worldPos.z);
+        if (isBroken) {
+          tube.rotation.z = 0.18;
+          tube.rotation.x = 0.08;
+        }
         group.add(tube);
 
         fixtures.push({
           position: new THREE.Vector3(worldPos.x, wallHeight - 0.2, worldPos.z),
           mesh: tube,
           material: tubeMat,
-          baseEmissive: safe ? 1.45 : 1.05,
+          baseEmissive: isBroken ? 0.05 : safe ? 1.45 : 1.05,
           flickerTimer: ((gx * 13 + gz * 7) % 11) * 0.4,
           flickerStrength: safe ? 0.08 : 0.45 + ((gx + gz) % 3) * 0.18,
-          isDead: !safe && (gx * 3 + gz * 5) % 7 === 0,
+          isDead: isBroken || (!safe && (gx * 3 + gz * 5) % 7 === 0),
+          isBroken,
         });
       }
     }
   }
 
-  // Instanced walls (1 draw call for entire level!)
+  // Instanced walls across 3 surface variants (3 draw calls total!)
   const wallGeo = new THREE.BoxGeometry(cellSize, wallHeight, cellSize);
-  const wallMesh = new THREE.InstancedMesh(wallGeo, wallMat, wallCoords.length);
-  wallMesh.receiveShadow = quality === 'high';
-  wallMesh.castShadow = quality === 'high';
   const dummy = new THREE.Object3D();
-  wallCoords.forEach((c, idx) => {
-    dummy.position.set(c.gx * cellSize, wallHeight / 2, c.gz * cellSize);
-    dummy.updateMatrix();
-    wallMesh.setMatrixAt(idx, dummy.matrix);
+  wallVariants.forEach((coords, vIdx) => {
+    if (coords.length === 0) return;
+    const wMesh = new THREE.InstancedMesh(wallGeo, wallMats[vIdx], coords.length);
+    wMesh.receiveShadow = quality === 'high';
+    wMesh.castShadow = quality === 'high';
+    coords.forEach((c, idx) => {
+      dummy.position.set(c.gx * cellSize, wallHeight / 2, c.gz * cellSize);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      wMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    wMesh.instanceMatrix.needsUpdate = true;
+    group.add(wMesh);
   });
-  wallMesh.instanceMatrix.needsUpdate = true;
-  group.add(wallMesh);
 
-  // Readable Exit Threshold mounted against outer bulkhead wall
+  // Instanced corner pilasters (1 draw call for beveled wall edges)
+  if (cornerTrimPositions.length > 0) {
+    const pilasterGeo = new THREE.BoxGeometry(0.14, wallHeight, 0.14);
+    const pilasterMesh = new THREE.InstancedMesh(
+      pilasterGeo,
+      trimMat,
+      cornerTrimPositions.length
+    );
+    cornerTrimPositions.forEach((p, idx) => {
+      dummy.position.copy(p);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      pilasterMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    pilasterMesh.instanceMatrix.needsUpdate = true;
+    group.add(pilasterMesh);
+  }
+
+  // Instanced ceiling cross-beams, air ducts & pipes
+  if (beamPositions.length > 0) {
+    const beamGeo = new THREE.BoxGeometry(cellSize, 0.12, 0.18);
+    const beamMesh = new THREE.InstancedMesh(beamGeo, trimMat, beamPositions.length);
+    beamPositions.forEach((p, idx) => {
+      dummy.position.copy(p);
+      dummy.rotation.set(0, 0, 0);
+      dummy.updateMatrix();
+      beamMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    beamMesh.instanceMatrix.needsUpdate = true;
+    group.add(beamMesh);
+  }
+
+  if (ductPositions.length > 0) {
+    const ductGeo = new THREE.BoxGeometry(0.55, 0.24, cellSize * 0.98);
+    const ductMesh = new THREE.InstancedMesh(ductGeo, ductMat, ductPositions.length);
+    ductPositions.forEach((d, idx) => {
+      dummy.position.copy(d.pos);
+      dummy.rotation.set(0, d.rotY, 0);
+      dummy.updateMatrix();
+      ductMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    ductMesh.instanceMatrix.needsUpdate = true;
+    group.add(ductMesh);
+  }
+
+  if (pipePositions.length > 0) {
+    const pipeGeo = new THREE.CylinderGeometry(0.055, 0.055, cellSize * 0.98, 7);
+    pipeGeo.rotateX(Math.PI / 2);
+    const pipeMesh = new THREE.InstancedMesh(pipeGeo, pipeMat, pipePositions.length);
+    pipePositions.forEach((d, idx) => {
+      dummy.position.copy(d.pos);
+      dummy.rotation.set(0, d.rotY, 0);
+      dummy.updateMatrix();
+      pipeMesh.setMatrixAt(idx, dummy.matrix);
+    });
+    pipeMesh.instanceMatrix.needsUpdate = true;
+    group.add(pipeMesh);
+  }
+
+  // Detailed Exit Bulkhead Door + Frame + Handle + Illuminated EXIT Sign
+  propBuilder.buildDoorFrame(
+    group,
+    new THREE.Vector3(exitPosition.x + cellSize * 0.42, 0, exitPosition.z),
+    Math.PI / 2,
+    cellSize,
+    wallHeight,
+    false
+  );
+
   const exitDoorMat = new THREE.MeshStandardMaterial({
-    color: 0x262b26,
-    roughness: 0.55,
-    metalness: 0.5,
+    color: 0x262d27,
+    roughness: 0.5,
+    metalness: 0.55,
   });
   const exitDoorMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.22, 2.4, 1.45),
+    new THREE.BoxGeometry(0.2, 2.4, 1.42),
     exitDoorMat
   );
   exitDoorMesh.position.set(exitPosition.x + cellSize * 0.42, 1.2, exitPosition.z);
+  const exitHandle = new THREE.Mesh(
+    new THREE.BoxGeometry(0.16, 0.05, 0.24),
+    new THREE.MeshStandardMaterial({ color: 0xb79642, roughness: 0.4, metalness: 0.6 })
+  );
+  exitHandle.position.set(-0.12, -0.1, 0.46);
+  exitDoorMesh.add(exitHandle);
   group.add(exitDoorMesh);
 
   const exitSignMat = new THREE.MeshStandardMaterial({
@@ -332,7 +744,7 @@ export function buildLevel(
   exitSign.position.set(exitPosition.x + cellSize * 0.4, 2.6, exitPosition.z);
   group.add(exitSign);
 
-  // Pooled nearby PointLights for Chromebook performance (never 30+ lights!)
+  // Pooled nearby PointLights for Chromebook performance
   const poolSize = quality === 'low' ? 2 : quality === 'medium' ? 3 : 4;
   const lightPool: THREE.PointLight[] = [];
   for (let i = 0; i < poolSize; i++) {
@@ -344,7 +756,6 @@ export function buildLevel(
 
   scene.add(group);
 
-  // Ray-stepped grid line-of-sight check (fast, exact against walls)
   const hasLineOfSight = (from: THREE.Vector3, to: THREE.Vector3): boolean => {
     const dx = to.x - from.x;
     const dz = to.z - from.z;
@@ -357,7 +768,7 @@ export function buildLevel(
       const sz = from.z + dz * t;
       const gx = Math.round(sx / cellSize);
       const gz = Math.round(sz / cellSize);
-      if (isWallCell(gx, gz)) return false;
+      if (isBlockedCell(gx, gz)) return false;
     }
     return true;
   };
@@ -369,7 +780,7 @@ export function buildLevel(
       for (let dx = -1; dx <= 1; dx++) {
         const gx = center.gx + dx;
         const gz = center.gz + dz;
-        if (!isWallCell(gx, gz)) continue;
+        if (!isBlockedCell(gx, gz)) continue;
 
         const minX = gx * cellSize - half;
         const maxX = gx * cellSize + half;
@@ -378,7 +789,6 @@ export function buildLevel(
 
         const closestX = THREE.MathUtils.clamp(pos.x, minX, maxX);
         const closestZ = THREE.MathUtils.clamp(pos.z, minZ, maxZ);
-
         const distX = pos.x - closestX;
         const distZ = pos.z - closestZ;
         const distSq = distX * distX + distZ * distZ;
@@ -394,9 +804,25 @@ export function buildLevel(
         }
       }
     }
+
+    // Collide against large furniture/generator props
+    for (const c of propColliders) {
+      const closestX = THREE.MathUtils.clamp(pos.x, c.minX, c.maxX);
+      const closestZ = THREE.MathUtils.clamp(pos.z, c.minZ, c.maxZ);
+      const distX = pos.x - closestX;
+      const distZ = pos.z - closestZ;
+      const distSq = distX * distX + distZ * distZ;
+      if (distSq < radius * radius) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          const push = radius - dist;
+          pos.x += (distX / dist) * push;
+          pos.z += (distZ / dist) * push;
+        }
+      }
+    }
   };
 
-  // Sort fixtures by distance to player and assign pooled PointLights + animate flicker
   const updateLights = (
     dt: number,
     playerPos: THREE.Vector3,
@@ -412,8 +838,12 @@ export function buildLevel(
 
     for (let i = 0; i < fixtures.length; i++) {
       const f = fixtures[i];
+      if (f.isBroken) {
+        f.material.emissiveIntensity = 0.03;
+        continue;
+      }
       if (f.isDead && eventFlickerBoost <= 0.1) {
-        f.material.emissiveIntensity = 0.05;
+        f.material.emissiveIntensity = 0.06;
         continue;
       }
 
@@ -476,8 +906,26 @@ export function buildLevel(
     }
   };
 
+  const unlockDoor = (door: LockedDoorRef): void => {
+    if (door.unlocked) return;
+    door.unlocked = true;
+    // Swing door open cleanly
+    door.mesh.rotation.y = Math.PI * 0.44;
+    door.mesh.position.x -= 0.55;
+    door.mesh.position.z += 0.55;
+    const led = door.mesh.getObjectByName('door-led') as THREE.Mesh | undefined;
+    if (led) {
+      led.material = new THREE.MeshStandardMaterial({
+        color: 0x73ef55,
+        emissive: 0x48cc2c,
+        emissiveIntensity: 1.6,
+      });
+    }
+  };
+
   const dispose = (): void => {
     scene.remove(group);
+    propBuilder.dispose();
     group.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
@@ -498,9 +946,11 @@ export function buildLevel(
     safeRoomCells,
     walkableCells,
     collectibles,
+    lockedDoors,
     fixtures,
     lightPool,
     isWallCell,
+    isBlockedCell,
     isSafeCell,
     worldToGrid,
     gridToWorld,
@@ -509,6 +959,7 @@ export function buildLevel(
     updateLights,
     setFuseActivatedVisual,
     setExitUnlockedVisual,
+    unlockDoor,
     dispose,
   };
 }

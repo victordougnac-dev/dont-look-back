@@ -85,10 +85,14 @@ export class HUD {
   ): void {
     if (!this.batteryBar) return;
 
-    this.objEl.textContent =
+    const baseObj =
       snap.fusesCollected >= snap.fusesRequired
         ? 'All Breakers Powered — Reach the EXIT!'
         : `Power Breakers: ${snap.fusesCollected} / ${snap.fusesRequired}`;
+    const extras: string[] = [];
+    if (snap.hasKeycard) extras.push('Keycard');
+    if (snap.notesFound > 0) extras.push(`Logs: ${snap.notesFound}`);
+    this.objEl.textContent = extras.length > 0 ? `${baseObj} • ${extras.join(' • ')}` : baseObj;
 
     this.pacingEl.textContent = pacing;
     this.pacingEl.className = `hud-pacing-tag ${
@@ -139,6 +143,40 @@ export class HUD {
     this.subtitleTimeout = window.setTimeout(() => {
       if (this.subtitleEl) this.subtitleEl.style.display = 'none';
     }, durationMs);
+  }
+
+  showLoreModal(category: string, title: string, body: string): void {
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+    this.root.querySelector('#lore-modal')?.remove();
+    const modal = document.createElement('div');
+    modal.id = 'lore-modal';
+    modal.className = 'panel interactive';
+    modal.style.cssText =
+      'position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); width:min(440px,90vw); padding:20px 22px; z-index:25; border-color:rgba(218,200,130,0.55);';
+    modal.innerHTML = `
+      <div style="font-size:10px; letter-spacing:0.14em; color:#cbb978; margin-bottom:4px;">${category}</div>
+      <div style="font-size:16px; font-weight:700; color:#ece6cf; margin-bottom:10px;">${title}</div>
+      <p style="font-size:13px; line-height:1.55; color:#c8ccb8; margin-bottom:14px;">${body}</p>
+      <button class="btn" id="close-lore-btn">CLOSE [E / CLICK]</button>
+    `;
+    this.root.appendChild(modal);
+    const close = () => modal.remove();
+    modal.querySelector('#close-lore-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      close();
+    });
+    window.setTimeout(() => {
+      const onKey = (ev: KeyboardEvent) => {
+        if (ev.repeat) return;
+        if (ev.code === 'KeyE' || ev.code === 'Escape') {
+          window.removeEventListener('keydown', onKey);
+          close();
+        }
+      };
+      window.addEventListener('keydown', onKey);
+    }, 160);
   }
 
   triggerScareFlash(durationMs = 220): void {

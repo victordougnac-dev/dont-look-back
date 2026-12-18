@@ -10,6 +10,14 @@ import { GreenEntityModel } from './GreenEntityModel';
 import { GreenEntityAnimator } from './GreenEntityAnimator';
 import { AudioEngine } from '../systems/AudioEngine';
 
+export interface LookBackTelemetry {
+  isPlayerLooking: boolean;
+  lookDuration: number;
+  lookedAwayDuration: number;
+  chaseSawEntity: boolean;
+  pendingCornerAmbush: boolean;
+}
+
 export class GreenEntityAI {
   readonly model: GreenEntityModel;
   readonly animator: GreenEntityAnimator;
@@ -20,6 +28,13 @@ export class GreenEntityAI {
   hasLineOfSightToPlayer = false;
   lastKnownPlayerPos: THREE.Vector3 | null = null;
   isScriptedOverride = false;
+
+  // Look-back & unpredictable hunting telemetry
+  isPlayerLookingAtMe = false;
+  lookAtDuration = 0;
+  lookedAwayDuration = 0;
+  pendingCornerAmbush = false;
+  justVanishedQuietly = false;
 
   private tuning: LevelEntityTuning;
   private audio: AudioEngine;
@@ -35,6 +50,11 @@ export class GreenEntityAI {
   private pathRecalcTimer = 0;
   private observeVariant: 'IDLE' | 'DANCE' = 'IDLE';
 
+  // Unpredictable chase variables
+  private chaseWillFakeVanish = false;
+  private chaseSawByPlayer = false;
+  private lookBackCooldown = 0;
+
   constructor(
     model: GreenEntityModel,
     level: BuiltLevel,
@@ -46,7 +66,6 @@ export class GreenEntityAI {
     this.tuning = level.definition.tuning;
     this.audio = audio;
 
-    // Spawn at a patrol point far from player spawn
     const farPoint = this.pickFarPatrolPoint(level.spawnPosition);
     this.position.copy(farPoint);
     this.model.rig.root.position.copy(this.position);
@@ -81,6 +100,12 @@ export class GreenEntityAI {
     } else if (next === 'CHASE') {
       this.audio.playChaseStart();
       this.losLostTimer = 0;
+      this.chaseSawByPlayer = false;
+      this.justVanishedQuietly = false;
+      // Only sometimes does a chase fake out & vanish mid-pursuit!
+      const fakeChance = 0.35 + this.tuning.unpredictability * 0.3;
+      this.chaseWillFakeVanish =
+        this.lookBackCooldown <= 0 && Math.random() < fakeChance;
     } else if (next === 'DISAPPEAR') {
       this.animator.resetDisappear();
     }
@@ -97,6 +122,67 @@ export class GreenEntityAI {
         this.setState('INVESTIGATE');
       }
     }
+  }
+
+  /**
+   * Relocates entity ONLY to places hidden from the player's current camera view
+   * (behind walls, around corners, in dark rooms, or outside current FOV).
+   */
+  relocateHiddenFromPlayer(
+    player: PlayerSnapshot,
+    minDist = 11,
+    preferAheadCorner = false
+  ): void {
+    const cells = this.level.walkableCells;
+    const hiddenBehindOrOccluded: THREE.Vector3[] = [];
+    const hiddenAheadAroundCorner: THREE.Vector3[] = [];
+
+    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+
+    for (const c of cells) {
+      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const dist = wp.distanceTo(player.position);
+      if (dist < minDist || dist > 26) continue;
+
+      const toCell = new THREE.Vector3().subVectors(wp, player.position);
+      toCell.y = 0;
+      toCell.normalize();
+      const dot = player.forward.dot(toCell);
+
+      const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const visible = this.level.hasLineOfSight(playerEye, cellEye);
+
+      // NEVER relocate into player's visible camera view!
+      if (visible && dot > 0.15) continue;
+
+      if (preferAheadCorner && !visible && dot > 0.3 && dist >= 7.5 && dist <= 18) {
+        hiddenAheadAroundCorner.push(wp);
+      } else if (!visible || dot < -0.2) {
+        hiddenBehindOrOccluded.push(wp);
+      }
+    }
+
+    let chosen: THREE.Vector3;
+    if (preferAheadCorner && hiddenAheadAroundCorner.length > 0) {
+      chosen =
+        hiddenAheadAroundCorner[
+          Math.floor(Math.random() * hiddenAheadAroundCorner.length)
+        ];
+    } else if (hiddenBehindOrOccluded.length > 0) {
+      chosen =
+        hiddenBehindOrOccluded[
+          Math.floor(Math.random() * hiddenBehindOrOccluded.length)
+        ];
+    } else {
+      chosen = this.pickFarPatrolPoint(player.position);
+    }
+
+    this.position.copy(chosen);
+    this.model.rig.root.position.copy(this.position);
+    this.model.setOpacity(1);
+    this.animator.resetDisappear();
+    this.currentPath = [];
+    this.setState(preferAheadCorner ? 'IDLE' : 'PATROL');
   }
 
   relocateAwayFrom(playerPos: THREE.Vector3, minDist = 14): void {
@@ -120,9 +206,6 @@ export class GreenEntityAI {
     this.setState('PATROL');
   }
 
-  /**
-   * Lightweight BFS on the level grid so the entity cleanly navigates walls and corners.
-   */
   private computeGridPath(start: CellCoord, goal: CellCoord): CellCoord[] {
     if (start.gx === goal.gx && start.gz === goal.gz) return [];
     const rows = this.level.definition.grid.length;
@@ -158,7 +241,7 @@ export class GreenEntityAI {
         const nx = cx + dx;
         const nz = cz + dz;
         if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
-        if (this.level.isWallCell(nx, nz)) continue;
+        if (this.level.isBlockedCell(nx, nz)) continue;
         const nk = key(nx, nz);
         if (visited[nk]) continue;
         visited[nk] = 1;
@@ -224,6 +307,36 @@ export class GreenEntityAI {
     this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-10 * dt));
   }
 
+  private updateLookBackDetection(
+    dt: number,
+    player: PlayerSnapshot,
+    distToPlayer: number
+  ): void {
+    this.lookBackCooldown = Math.max(0, this.lookBackCooldown - dt);
+
+    const toEntity = new THREE.Vector3().subVectors(this.position, player.position);
+    toEntity.y = 0;
+    const len = toEntity.length();
+    if (len > 0.001) toEntity.divideScalar(len);
+
+    const viewDot = player.forward.dot(toEntity);
+    const visibleToCamera =
+      this.hasLineOfSightToPlayer && viewDot > 0.48 && distToPlayer < 24;
+
+    this.isPlayerLookingAtMe = visibleToCamera;
+
+    if (visibleToCamera) {
+      this.lookAtDuration += dt;
+      this.lookedAwayDuration = 0;
+      if (this.aiState === 'CHASE' && this.lookAtDuration > 0.18) {
+        this.chaseSawByPlayer = true;
+      }
+    } else {
+      this.lookedAwayDuration += dt;
+      this.lookAtDuration = Math.max(0, this.lookAtDuration - dt * 2);
+    }
+  }
+
   update(
     dt: number,
     player: PlayerSnapshot,
@@ -234,7 +347,12 @@ export class GreenEntityAI {
       player.position.z - this.position.z
     );
 
+    const entityEye = new THREE.Vector3(this.position.x, 1.75, this.position.z);
+    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+
     if (this.isScriptedOverride) {
+      this.hasLineOfSightToPlayer = this.level.hasLineOfSight(entityEye, playerEye);
+      this.updateLookBackDetection(dt, player, distToPlayer);
       this.model.rig.root.position.copy(this.position);
       this.model.rig.root.rotation.y = this.yaw;
       this.animator.update(dt, cameraPos);
@@ -248,13 +366,13 @@ export class GreenEntityAI {
       (player.flashlightOn ? 1.15 : 0.62) * (player.isCrouching ? 0.72 : 1.0);
     const effectiveSight = this.tuning.sightRange * stealthMult;
 
-    const entityEye = new THREE.Vector3(this.position.x, 1.75, this.position.z);
-    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
     this.hasLineOfSightToPlayer =
       distToPlayer <= effectiveSight &&
       this.level.hasLineOfSight(entityEye, playerEye);
 
-    // 2. Hearing perception (player movement & sprint noise)
+    this.updateLookBackDetection(dt, player, distToPlayer);
+
+    // 2. Hearing perception
     const effectiveHearing = this.tuning.hearingRange * player.noiseLevel;
     if (
       distToPlayer <= effectiveHearing &&
@@ -276,7 +394,7 @@ export class GreenEntityAI {
       this.detectionProgress = Math.max(0, this.detectionProgress - dt * 0.5);
     }
 
-    // 3. State machine transitions & locomotion
+    // 3. State machine transitions & unpredictable hunting
     let caughtPlayer = false;
 
     switch (this.aiState) {
@@ -312,7 +430,7 @@ export class GreenEntityAI {
 
         if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
           if (
-            distToPlayer < 9 &&
+            distToPlayer < 9.5 &&
             Math.random() < this.tuning.stalkAggression * 0.75
           ) {
             this.setState('CHASE');
@@ -341,20 +459,15 @@ export class GreenEntityAI {
         this.animator.setState(this.observeVariant);
         this.facePosition(player.position, dt);
 
-        // If player shines beam right at it or closes in, it either disappears or stalks/chases!
-        const toEntity = new THREE.Vector3()
-          .subVectors(this.position, player.position)
-          .normalize();
-        const playerLookingAt = player.forward.dot(toEntity) > 0.72;
-
         if (distToPlayer < 5.2 && this.hasLineOfSightToPlayer) {
           if (Math.random() < this.tuning.stalkAggression * 0.65) {
             this.setState('CHASE');
           } else {
+            this.justVanishedQuietly = true;
             this.setState('DISAPPEAR');
           }
         } else if (
-          (playerLookingAt && this.stateTimer > 2.4 && Math.random() < 0.35) ||
+          (this.isPlayerLookingAtMe && this.lookAtDuration > 2.2 && Math.random() < 0.35) ||
           this.stateTimer > 6.0
         ) {
           this.setState(
@@ -370,14 +483,13 @@ export class GreenEntityAI {
         this.moveToward(target, this.tuning.sneakSpeed, dt);
 
         if (this.hasLineOfSightToPlayer) {
-          // On later levels or when close, stalking escalates into chase!
           if (
-            distToPlayer < 6.2 ||
-            (this.stateTimer > 5.5 && Math.random() < this.tuning.stalkAggression)
+            distToPlayer < 6.4 ||
+            (this.stateTimer > 5.0 && Math.random() < this.tuning.stalkAggression)
           ) {
             this.setState('CHASE');
           }
-        } else if (this.losLostTimer > 4.5) {
+        } else if (this.losLostTimer > 4.2) {
           this.setState('SEARCH');
         }
         break;
@@ -391,13 +503,31 @@ export class GreenEntityAI {
 
         this.moveToward(target, this.tuning.chaseSpeed, dt);
 
+        // Look-back fake-out hunting:
+        // Player looked behind, saw entity chasing, turned forward and kept running -> entity quietly vanishes & sets up a corner ambush!
+        if (
+          this.chaseWillFakeVanish &&
+          this.chaseSawByPlayer &&
+          !this.isPlayerLookingAtMe &&
+          this.lookedAwayDuration > 1.15 &&
+          this.stateTimer > 2.1 &&
+          distToPlayer > 3.2
+        ) {
+          this.lookBackCooldown = 26;
+          this.justVanishedQuietly = true;
+          this.pendingCornerAmbush = Math.random() < 0.7;
+          this.setState('DISAPPEAR');
+          break;
+        }
+
         if (distToPlayer < 1.35 && this.hasLineOfSightToPlayer) {
           caughtPlayer = true;
           this.setState('DISAPPEAR');
         } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > 2.2) {
-          // Never cheats through walls: transitions to SEARCH at last known position!
           this.setState('SEARCH');
         } else if (this.stateTimer > this.tuning.chaseDuration) {
+          this.justVanishedQuietly = true;
+          this.pendingCornerAmbush = Math.random() < 0.55;
           this.setState('DISAPPEAR');
         }
         break;
@@ -416,11 +546,14 @@ export class GreenEntityAI {
             this.yaw += Math.sin(this.stateTimer * 2.4) * 1.8 * dt;
           }
         }
-        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay * 0.7) {
+        if (
+          this.hasLineOfSightToPlayer &&
+          this.detectionProgress >= this.tuning.reactionDelay * 0.7
+        ) {
           this.setState('CHASE');
         } else if (this.stateTimer > 6.5 || this.searchTimer > 2.8) {
           this.searchTimer = 0;
-          this.setState(Math.random() < 0.4 ? 'DISAPPEAR' : 'PATROL');
+          this.setState(Math.random() < 0.45 ? 'DISAPPEAR' : 'PATROL');
         }
         break;
       }
@@ -428,13 +561,14 @@ export class GreenEntityAI {
       case 'DISAPPEAR': {
         this.animator.setState('DISAPPEAR');
         if (this.animator.disappearProgress >= 1) {
-          this.relocateAwayFrom(player.position, 14);
+          // Always relocate hidden from camera view — sometimes ahead around a corner!
+          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.3;
+          this.relocateHiddenFromPlayer(player, 9.5, relocateAhead);
         }
         break;
       }
     }
 
-    // Strange clicking/scraping movement audio synced to locomotion
     const animState = this.animator.getState();
     if (animState === 'SNEAK' || animState === 'SPRINT') {
       this.stepAudioTimer -= dt;

@@ -22,6 +22,7 @@ export interface GreenEntityRig {
   chest: THREE.Group;
   neck: THREE.Group;
   head: THREE.Group;
+  browPivot: THREE.Group;
   jawPivot: THREE.Group;
   leftEyePivot: THREE.Group;
   rightEyePivot: THREE.Group;
@@ -34,38 +35,42 @@ export interface GreenEntityRig {
 }
 
 function createDeformedSkullGeometry(): THREE.BufferGeometry {
-  // Slightly oversized alien cranium tapering into narrow chin
-  const geo = new THREE.SphereGeometry(0.165, 16, 14);
+  // Slightly oversized alien cranium tapering into narrow cheekbones & chin
+  const geo = new THREE.SphereGeometry(0.168, 18, 16);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
 
-    // Elongate vertically
-    y *= 1.26;
+    y *= 1.28;
 
-    // Bulbous upper cranium, narrow lower jaw/chin
+    // Bulbous cranium, gaunt cheeks, narrow chin
     if (y > 0.02) {
       const topFactor = Math.min(1, (y - 0.02) / 0.18);
-      x *= 1.0 + topFactor * 0.22;
-      z *= 1.0 + topFactor * 0.14;
+      x *= 1.0 + topFactor * 0.24;
+      z *= 1.0 + topFactor * 0.15;
     } else {
       const chinFactor = Math.min(1, (-y + 0.02) / 0.2);
-      x *= 1.0 - chinFactor * 0.44;
-      z *= 1.0 - chinFactor * 0.22;
-      // Push chin slightly forward
-      z += chinFactor * 0.025;
+      x *= 1.0 - chinFactor * 0.46;
+      z *= 1.0 - chinFactor * 0.2;
+      z += chinFactor * 0.028;
     }
 
-    // Subtle sunken eye socket depressions in upper-front face
-    if (z > 0.05 && y > -0.02 && y < 0.095 && Math.abs(x) > 0.022 && Math.abs(x) < 0.115) {
-      z -= 0.022;
+    // Hollow cheeks below eyes
+    if (z > 0.04 && y > -0.05 && y < 0.03 && Math.abs(x) > 0.05) {
+      x *= 0.92;
+      z -= 0.014;
     }
 
-    // Slight brow ridge
-    if (z > 0.07 && y >= 0.085 && y <= 0.125 && Math.abs(x) < 0.11) {
-      z += 0.014;
+    // Deep sunken eye sockets
+    if (z > 0.05 && y > -0.015 && y < 0.105 && Math.abs(x) > 0.02 && Math.abs(x) < 0.12) {
+      z -= 0.026;
+    }
+
+    // Defined brow ridge
+    if (z > 0.07 && y >= 0.09 && y <= 0.13 && Math.abs(x) < 0.115) {
+      z += 0.018;
     }
 
     pos.setXYZ(i, x, y, z);
@@ -81,7 +86,6 @@ function createTaperedLimb(
   radialSegments = 8
 ): THREE.BufferGeometry {
   const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, radialSegments, 1);
-  // Shift pivot to top joint (y = 0 at top, extends down to -length)
   geo.translate(0, -length / 2, 0);
   return geo;
 }
@@ -92,54 +96,67 @@ export class GreenEntityModel {
   private tempLocal = new THREE.Vector3();
   private eyeQuat = new THREE.Quaternion();
   private currentOpacity = 1;
+  private catchlightMat: THREE.MeshBasicMaterial;
 
   constructor(quality: GraphicsQuality = 'medium') {
-    const segs = quality === 'low' ? 6 : 8;
+    const segs = quality === 'low' ? 6 : 9;
     const skinTex = ProceduralTextures.getEntitySkin();
+    const skinBump = quality !== 'low' ? ProceduralTextures.getEntityBump() : null;
 
     const skinMaterial = new THREE.MeshStandardMaterial({
       map: skinTex,
+      bumpMap: skinBump,
+      bumpScale: quality !== 'low' ? 0.022 : 0,
       color: new THREE.Color(0x9be655),
-      roughness: 0.46,
+      roughness: 0.44,
       metalness: 0.05,
     });
 
     const darkSocketMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1206,
+      color: 0x091005,
       roughness: 0.85,
       metalness: 0.0,
     });
 
-    // Completely black glossy eyes — no pupils/irises, subtle clear reflection
+    // Subtle dark red inner-gum / mouth corner accent (no graphic gore)
+    const darkRedGumMat = new THREE.MeshStandardMaterial({
+      color: 0x3a0b0b,
+      roughness: 0.55,
+      metalness: 0.05,
+    });
+
+    // Completely black glossy eyes — no pupils/irises, clear specular sheen
     const eyeMat = new THREE.MeshStandardMaterial({
       color: 0x010102,
-      roughness: 0.03,
-      metalness: 0.25,
-      emissive: 0x040605,
+      roughness: 0.025,
+      metalness: 0.28,
+      emissive: 0x040705,
       emissiveIntensity: 0.25,
     });
 
-    // Tiny subtle catchlight dot on cornea curvature (purely specular feel in dark rooms)
     const catchlightMat = new THREE.MeshBasicMaterial({
-      color: 0x778877,
+      color: 0x8fa38c,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.34,
     });
+    this.catchlightMat = catchlightMat;
 
     const mouthVoidMat = new THREE.MeshBasicMaterial({
       color: 0x020202,
     });
 
     const toothMat = new THREE.MeshStandardMaterial({
-      color: 0xb7b392,
-      roughness: 0.4,
-      metalness: 0.05,
+      color: 0xc2bea0,
+      roughness: 0.35,
+      metalness: 0.06,
     });
 
     const allFadeMaterials: THREE.Material[] = [
       skinMaterial,
       darkSocketMat,
+      darkRedGumMat,
       eyeMat,
+      catchlightMat,
       mouthVoidMat,
       toothMat,
     ];
@@ -147,104 +164,106 @@ export class GreenEntityModel {
     const root = new THREE.Group();
     root.name = 'TheGreenEntity';
 
-    // Pelvis sits ~1.18m high (unnaturally long legs!)
     const pelvis = new THREE.Group();
     pelvis.position.set(0, 1.18, 0);
     root.add(pelvis);
 
     const pelvisMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.095, 0.075, 0.14, segs),
+      new THREE.CylinderGeometry(0.092, 0.072, 0.14, segs),
       skinMaterial
     );
-    pelvisMesh.scale.set(1.25, 1, 0.85);
+    pelvisMesh.scale.set(1.25, 1, 0.82);
     pelvis.add(pelvisMesh);
 
-    // Extremely thin lower spine / waist
     const spine = new THREE.Group();
     spine.position.set(0, 0.06, 0);
     pelvis.add(spine);
 
     const waistMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.07, 0.065, 0.26, segs),
+      new THREE.CylinderGeometry(0.068, 0.062, 0.27, segs),
       skinMaterial
     );
-    waistMesh.position.set(0, 0.13, 0);
-    waistMesh.scale.set(1.15, 1, 0.78);
+    waistMesh.position.set(0, 0.135, 0);
+    waistMesh.scale.set(1.12, 1, 0.74);
     spine.add(waistMesh);
 
-    // Narrow ribcage / chest
     const chest = new THREE.Group();
-    chest.position.set(0, 0.25, 0);
+    chest.position.set(0, 0.26, 0);
     spine.add(chest);
 
     const chestMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.135, 0.072, 0.28, segs),
+      new THREE.CylinderGeometry(0.132, 0.068, 0.28, segs),
       skinMaterial
     );
     chestMesh.position.set(0, 0.14, 0);
-    chestMesh.scale.set(1.15, 1, 0.74);
+    chestMesh.scale.set(1.15, 1, 0.72);
     chest.add(chestMesh);
 
-    // Thin shoulder bar for spindly collarbone silhouette
     const collarMesh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.032, 0.28, 4, segs),
+      new THREE.CapsuleGeometry(0.03, 0.29, 4, segs),
       skinMaterial
     );
     collarMesh.rotation.z = Math.PI / 2;
     collarMesh.position.set(0, 0.26, 0);
     chest.add(collarMesh);
 
-    // Long slender neck
     const neck = new THREE.Group();
-    neck.position.set(0, 0.28, 0.01);
+    neck.position.set(0, 0.28, 0.012);
     chest.add(neck);
 
     const neckMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.042, 0.052, 0.14, segs),
+      new THREE.CylinderGeometry(0.04, 0.05, 0.145, segs),
       skinMaterial
     );
-    neckMesh.position.set(0, 0.065, 0);
+    neckMesh.position.set(0, 0.068, 0);
     neck.add(neckMesh);
 
-    // Slightly oversized head
     const head = new THREE.Group();
-    head.position.set(0, 0.13, 0.015);
+    head.position.set(0, 0.135, 0.015);
     neck.add(head);
 
     const skullMesh = new THREE.Mesh(createDeformedSkullGeometry(), skinMaterial);
     skullMesh.position.set(0, 0.11, 0);
     head.add(skullMesh);
 
-    // Sunken dark eye sockets + large glossy black almond eyes
+    // Subtle articulated brow ridge for smooth transition from cheerful smile to intense glare
+    const browPivot = new THREE.Group();
+    browPivot.position.set(0, 0.195, 0.125);
+    head.add(browPivot);
+    const browMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.018, 0.045),
+      darkSocketMat
+    );
+    browMesh.scale.set(1, 0.75, 0.8);
+    browPivot.add(browMesh);
+
     const buildEye = (side: -1 | 1): THREE.Group => {
       const eyePivot = new THREE.Group();
-      eyePivot.position.set(side * 0.062, 0.135, 0.125);
-      // Almond tilt (outer edge angled slightly up)
-      eyePivot.rotation.z = side * 0.22;
+      eyePivot.position.set(side * 0.063, 0.136, 0.126);
+      eyePivot.rotation.z = side * 0.24;
       eyePivot.rotation.y = side * 0.14;
       head.add(eyePivot);
 
       const socket = new THREE.Mesh(
-        new THREE.SphereGeometry(0.046, 10, 8),
+        new THREE.SphereGeometry(0.048, 10, 8),
         darkSocketMat
       );
-      socket.scale.set(1.22, 0.86, 0.45);
+      socket.scale.set(1.24, 0.88, 0.45);
       socket.position.z = -0.008;
       eyePivot.add(socket);
 
       const eyeball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.042, 12, 10),
+        new THREE.SphereGeometry(0.044, 12, 10),
         eyeMat
       );
-      eyeball.scale.set(1.18, 0.78, 0.56);
+      eyeball.scale.set(1.2, 0.8, 0.58);
       eyePivot.add(eyeball);
 
-      // Subtle glossy cornea reflection glint
       const glint = new THREE.Mesh(
         new THREE.SphereGeometry(0.007, 6, 6),
         catchlightMat
       );
-      glint.position.set(-0.012, 0.011, 0.023);
+      glint.position.set(-0.013, 0.012, 0.025);
       eyePivot.add(glint);
 
       return eyePivot;
@@ -253,100 +272,115 @@ export class GreenEntityModel {
     const leftEyePivot = buildEye(-1);
     const rightEyePivot = buildEye(1);
 
-    // Subtle slit nostrils
     for (const side of [-1, 1] as const) {
       const nostril = new THREE.Mesh(
-        new THREE.SphereGeometry(0.008, 6, 6),
+        new THREE.SphereGeometry(0.0075, 6, 6),
         darkSocketMat
       );
-      nostril.scale.set(0.6, 1.3, 0.6);
-      nostril.position.set(side * 0.012, 0.075, 0.155);
+      nostril.scale.set(0.55, 1.35, 0.6);
+      nostril.position.set(side * 0.012, 0.074, 0.157);
       head.add(nostril);
     }
 
-    // Wide black-interior mouth with fixed smile + articulating jaw for jumpscare!
-    // Recessed upper mouth void so teeth sit cleanly in front of the blackness
+    // Wide black-interior mouth with subtle dark red gum/corner accents
     const mouthCavity = new THREE.Mesh(
-      new THREE.SphereGeometry(0.082, 12, 10),
+      new THREE.SphereGeometry(0.086, 12, 10),
       mouthVoidMat
     );
-    mouthCavity.scale.set(1.08, 0.58, 0.65);
-    mouthCavity.position.set(0, 0.014, 0.078);
+    mouthCavity.scale.set(1.12, 0.6, 0.66);
+    mouthCavity.position.set(0, 0.013, 0.078);
     head.add(mouthCavity);
 
-    // Wide curved upper smile lip rim
+    // Subtle dark red upper gum/lip lining
+    const upperGum = new THREE.Mesh(
+      new THREE.TorusGeometry(0.075, 0.0065, 6, 14, Math.PI),
+      darkRedGumMat
+    );
+    upperGum.rotation.x = Math.PI * 0.92;
+    upperGum.position.set(0, 0.022, 0.126);
+    upperGum.scale.set(1.16, 0.4, 0.64);
+    head.add(upperGum);
+
     const upperSmile = new THREE.Mesh(
-      new THREE.TorusGeometry(0.076, 0.0075, 6, 14, Math.PI),
+      new THREE.TorusGeometry(0.079, 0.007, 6, 14, Math.PI),
       darkSocketMat
     );
     upperSmile.rotation.x = Math.PI * 0.92;
-    upperSmile.position.set(0, 0.025, 0.129);
-    upperSmile.scale.set(1.16, 0.42, 0.65);
+    upperSmile.position.set(0, 0.026, 0.13);
+    upperSmile.scale.set(1.18, 0.44, 0.65);
     head.add(upperSmile);
 
-    // Upper irregular small teeth (positioned cleanly in front of mouthCavity)
-    const toothGeo = new THREE.ConeGeometry(0.0052, 0.017, 4);
-    for (let i = -5; i <= 5; i++) {
-      const angle = (i / 5.5) * 1.05;
+    // Sharp irregular upper teeth
+    const toothGeo = new THREE.ConeGeometry(0.005, 0.02, 4);
+    for (let i = -6; i <= 6; i++) {
+      const angle = (i / 6.2) * 1.12;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
-      tooth.rotation.x = Math.PI; // point down
-      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0012;
-      tooth.scale.y = 0.8 + ((Math.abs(i * 19) % 4) * 0.16);
+      tooth.rotation.x = Math.PI;
+      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0014;
+      tooth.scale.y = 0.8 + ((Math.abs(i * 19) % 4) * 0.18);
       tooth.position.set(
-        Math.sin(angle) * 0.068,
-        0.014 + Math.abs(i) * 0.0022 + jitter,
-        0.132 - (1 - Math.cos(angle)) * 0.044
+        Math.sin(angle) * 0.071,
+        0.012 + Math.abs(i) * 0.0023 + jitter,
+        0.132 - (1 - Math.cos(angle)) * 0.046
       );
       head.add(tooth);
     }
 
-    // Articulated Lower Jaw (drops wide open during SCARE!)
+    // Articulated Lower Jaw (Normal fixed smile -> Jumpscare wide open maw)
     const jawPivot = new THREE.Group();
     jawPivot.position.set(0, 0.012, 0.042);
     head.add(jawPivot);
 
-    // Pitch-black inner throat attached to jaw so wide opening stays seamlessly black inside
     const jawBlackInterior = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.062, 0.046, 0.085, 10),
+      new THREE.CylinderGeometry(0.066, 0.048, 0.095, 10),
       mouthVoidMat
     );
-    jawBlackInterior.scale.set(1.12, 1, 0.85);
+    jawBlackInterior.scale.set(1.15, 1, 0.86);
     jawBlackInterior.position.set(0, 0.016, 0.048);
     jawPivot.add(jawBlackInterior);
 
     const lowerChin = new THREE.Mesh(
-      new THREE.SphereGeometry(0.066, 10, 8),
+      new THREE.SphereGeometry(0.065, 10, 8),
       skinMaterial
     );
-    lowerChin.scale.set(0.98, 0.62, 1.04);
+    lowerChin.scale.set(0.96, 0.62, 1.04);
     lowerChin.position.set(0, -0.032, 0.055);
     jawPivot.add(lowerChin);
 
-    // Dark lower lip rim sitting below lower teeth along chin edge
+    const lowerGum = new THREE.Mesh(
+      new THREE.TorusGeometry(0.067, 0.0055, 6, 14, Math.PI),
+      darkRedGumMat
+    );
+    lowerGum.rotation.x = Math.PI * 0.08;
+    lowerGum.rotation.z = Math.PI;
+    lowerGum.position.set(0, -0.004, 0.084);
+    lowerGum.scale.set(1.12, 0.34, 0.64);
+    jawPivot.add(lowerGum);
+
     const lowerSmileLip = new THREE.Mesh(
-      new THREE.TorusGeometry(0.068, 0.0065, 6, 14, Math.PI),
+      new THREE.TorusGeometry(0.069, 0.0065, 6, 14, Math.PI),
       darkSocketMat
     );
     lowerSmileLip.rotation.x = Math.PI * 0.08;
     lowerSmileLip.rotation.z = Math.PI;
-    lowerSmileLip.position.set(0, -0.008, 0.087);
-    lowerSmileLip.scale.set(1.12, 0.36, 0.65);
+    lowerSmileLip.position.set(0, -0.009, 0.088);
+    lowerSmileLip.scale.set(1.13, 0.36, 0.65);
     jawPivot.add(lowerSmileLip);
 
-    // Lower jaw irregular small teeth
-    for (let i = -4; i <= 4; i++) {
-      const angle = (i / 4.5) * 0.98;
+    // Sharp irregular lower teeth
+    for (let i = -5; i <= 5; i++) {
+      const angle = (i / 5.2) * 1.04;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
-      tooth.scale.y = 0.78 + ((Math.abs(i * 23) % 4) * 0.16);
+      tooth.scale.y = 0.78 + ((Math.abs(i * 23) % 4) * 0.18);
       tooth.position.set(
-        Math.sin(angle) * 0.062,
-        0.003 + Math.abs(i) * 0.0018,
-        0.089 - (1 - Math.cos(angle)) * 0.04
+        Math.sin(angle) * 0.064,
+        0.003 + Math.abs(i) * 0.0019,
+        0.089 - (1 - Math.cos(angle)) * 0.042
       );
       jawPivot.add(tooth);
     }
 
-    // Helper to build ultra-long arms with bony hands & 4 spindly fingers
+    // Ultra-long arms with bony hands & 4 articulated spindly fingers
     const buildArm = (side: -1 | 1): ArmRig => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.175, 0.255, 0);
@@ -358,9 +392,9 @@ export class GreenEntityModel {
       );
       shoulder.add(shoulderJoint);
 
-      const upperArmLen = 0.47;
+      const upperArmLen = 0.48;
       const upperArm = new THREE.Mesh(
-        createTaperedLimb(0.031, 0.024, upperArmLen, segs),
+        createTaperedLimb(0.03, 0.023, upperArmLen, segs),
         skinMaterial
       );
       shoulder.add(upperArm);
@@ -370,14 +404,14 @@ export class GreenEntityModel {
       shoulder.add(elbow);
 
       const elbowJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.027, 6, 6),
+        new THREE.SphereGeometry(0.026, 6, 6),
         skinMaterial
       );
       elbow.add(elbowJoint);
 
-      const forearmLen = 0.51;
+      const forearmLen = 0.53;
       const forearm = new THREE.Mesh(
-        createTaperedLimb(0.025, 0.018, forearmLen, segs),
+        createTaperedLimb(0.024, 0.017, forearmLen, segs),
         skinMaterial
       );
       elbow.add(forearm);
@@ -386,37 +420,45 @@ export class GreenEntityModel {
       wrist.position.set(0, -forearmLen, 0);
       elbow.add(wrist);
 
-      // Elongated bony palm
       const palm = new THREE.Mesh(
-        new THREE.BoxGeometry(0.046, 0.095, 0.02),
+        new THREE.BoxGeometry(0.048, 0.098, 0.02),
         skinMaterial
       );
-      palm.position.set(0, -0.045, 0);
+      palm.position.set(0, -0.046, 0);
       wrist.add(palm);
 
-      // 4 long, spindly fingers
       const fingers: THREE.Group[] = [];
-      const fingerOffsets = [-0.018, -0.006, 0.007, 0.02];
-      const fingerLengths = [0.115, 0.138, 0.125, 0.092];
+      const fingerOffsets = [-0.019, -0.006, 0.007, 0.022];
+      const fingerLengths = [0.125, 0.15, 0.136, 0.098];
       for (let f = 0; f < 4; f++) {
         const fingerGroup = new THREE.Group();
         const isThumb = f === 3;
         fingerGroup.position.set(
-          isThumb ? side * -0.024 : fingerOffsets[f] * side,
-          isThumb ? -0.045 : -0.09,
-          isThumb ? 0.01 : 0
+          isThumb ? side * -0.025 : fingerOffsets[f] * side,
+          isThumb ? -0.045 : -0.092,
+          isThumb ? 0.012 : 0
         );
         if (isThumb) {
-          fingerGroup.rotation.z = side * -0.45;
+          fingerGroup.rotation.z = side * -0.48;
         } else {
-          fingerGroup.rotation.z = (f - 1) * side * 0.08;
+          fingerGroup.rotation.z = (f - 1) * side * 0.09;
         }
-        const fMesh = new THREE.Mesh(
-          createTaperedLimb(0.0075, 0.0035, fingerLengths[f], 5),
+        // Two-segment creepy finger for hooked silhouette
+        const seg1 = new THREE.Mesh(
+          createTaperedLimb(0.0075, 0.005, fingerLengths[f] * 0.58, 5),
           skinMaterial
         );
-        fMesh.rotation.x = 0.22; // slightly curled claw-like fingers
-        fingerGroup.add(fMesh);
+        seg1.rotation.x = 0.18;
+        fingerGroup.add(seg1);
+
+        const seg2 = new THREE.Mesh(
+          createTaperedLimb(0.005, 0.0022, fingerLengths[f] * 0.48, 5),
+          skinMaterial
+        );
+        seg2.position.set(0, -fingerLengths[f] * 0.56, 0.012);
+        seg2.rotation.x = 0.42;
+        fingerGroup.add(seg2);
+
         wrist.add(fingerGroup);
         fingers.push(fingerGroup);
       }
@@ -427,15 +469,14 @@ export class GreenEntityModel {
     const leftArm = buildArm(-1);
     const rightArm = buildArm(1);
 
-    // Helper to build unnaturally long bent-knee legs
     const buildLeg = (side: -1 | 1): LegRig => {
       const hip = new THREE.Group();
       hip.position.set(side * 0.095, -0.03, 0);
       pelvis.add(hip);
 
-      const thighLen = 0.61;
+      const thighLen = 0.62;
       const thigh = new THREE.Mesh(
-        createTaperedLimb(0.052, 0.036, thighLen, segs),
+        createTaperedLimb(0.052, 0.035, thighLen, segs),
         skinMaterial
       );
       hip.add(thigh);
@@ -450,9 +491,9 @@ export class GreenEntityModel {
       );
       knee.add(kneeJoint);
 
-      const shinLen = 0.62;
+      const shinLen = 0.63;
       const shin = new THREE.Mesh(
-        createTaperedLimb(0.036, 0.022, shinLen, segs),
+        createTaperedLimb(0.035, 0.022, shinLen, segs),
         skinMaterial
       );
       knee.add(shin);
@@ -461,12 +502,11 @@ export class GreenEntityModel {
       ankle.position.set(0, -shinLen, 0);
       knee.add(ankle);
 
-      // Long flat eerie foot
       const foot = new THREE.Mesh(
-        new THREE.BoxGeometry(0.068, 0.038, 0.21),
+        new THREE.BoxGeometry(0.068, 0.038, 0.22),
         skinMaterial
       );
-      foot.position.set(0, -0.015, 0.065);
+      foot.position.set(0, -0.015, 0.068);
       ankle.add(foot);
 
       return { hip, knee, ankle };
@@ -475,7 +515,6 @@ export class GreenEntityModel {
     const leftLeg = buildLeg(-1);
     const rightLeg = buildLeg(1);
 
-    // Enable shadow casting cleanly on meshes (renderer decides whether shadows are enabled)
     root.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         obj.castShadow = true;
@@ -490,6 +529,7 @@ export class GreenEntityModel {
       chest,
       neck,
       head,
+      browPivot,
       jawPivot,
       leftEyePivot,
       rightEyePivot,
@@ -502,14 +542,10 @@ export class GreenEntityModel {
     };
   }
 
-  /**
-   * Make the glossy black eyes subtly orient toward a world position
-   * without moving the head.
-   */
   updateEyeGaze(targetWorldPos: THREE.Vector3 | null): void {
     if (!targetWorldPos) {
-      this.rig.leftEyePivot.rotation.set(0, -0.14, -0.22);
-      this.rig.rightEyePivot.rotation.set(0, 0.14, 0.22);
+      this.rig.leftEyePivot.rotation.set(0, -0.14, -0.24);
+      this.rig.rightEyePivot.rotation.set(0, 0.14, 0.24);
       return;
     }
 
@@ -521,31 +557,37 @@ export class GreenEntityModel {
       this.tempLocal.copy(targetWorldPos);
       this.rig.head.worldToLocal(this.tempLocal);
 
-      // Compute yaw/pitch relative to head front (+Z)
       const dx = this.tempLocal.x - eye.position.x;
       const dy = this.tempLocal.y - eye.position.y;
       const dz = Math.max(0.1, this.tempLocal.z - eye.position.z);
 
-      const yaw = THREE.MathUtils.clamp(Math.atan2(dx, dz), -0.42, 0.42);
-      const pitch = THREE.MathUtils.clamp(-Math.atan2(dy, dz), -0.3, 0.3);
+      const yaw = THREE.MathUtils.clamp(Math.atan2(dx, dz), -0.45, 0.45);
+      const pitch = THREE.MathUtils.clamp(-Math.atan2(dy, dz), -0.32, 0.32);
 
       this.eyeQuat.setFromEuler(
-        new THREE.Euler(pitch, yaw + side * 0.14, side * 0.22, 'YXZ')
+        new THREE.Euler(pitch, yaw + side * 0.14, side * 0.24, 'YXZ')
       );
-      eye.quaternion.slerp(this.eyeQuat, 0.25);
+      eye.quaternion.slerp(this.eyeQuat, 0.28);
     }
   }
 
   setJawOpen(amount: number): void {
     const clamped = THREE.MathUtils.clamp(amount, 0, 1);
-    // Drop jaw down unnaturally wide for SCARE
-    this.rig.jawPivot.rotation.x = clamped * 0.88;
-    this.rig.jawPivot.position.y = 0.012 - clamped * 0.022;
+    this.rig.jawPivot.rotation.x = clamped * 0.96;
+    this.rig.jawPivot.position.y = 0.012 - clamped * 0.028;
+    // Slight intimidating brow dip and head scale pop during jumpscare mouth open
+    this.rig.browPivot.position.y = 0.195 - clamped * 0.018;
+    this.rig.browPivot.rotation.x = clamped * 0.25;
+    const headScale = 1 + clamped * 0.12;
+    this.rig.head.scale.set(headScale, headScale, headScale);
   }
 
   setOpacity(alpha: number): void {
     const clamped = THREE.MathUtils.clamp(alpha, 0, 1);
-    if (Math.abs(clamped - this.currentOpacity) < 0.005 && !(clamped === 0 && this.rig.root.visible)) {
+    if (
+      Math.abs(clamped - this.currentOpacity) < 0.005 &&
+      !(clamped === 0 && this.rig.root.visible)
+    ) {
       return;
     }
     this.currentOpacity = clamped;
@@ -553,9 +595,9 @@ export class GreenEntityModel {
     const isTransparent = clamped < 0.99;
 
     for (const mat of this.rig.allFadeMaterials) {
-      mat.transparent = isTransparent;
-      mat.opacity = clamped;
-      mat.depthWrite = !isTransparent;
+      mat.transparent = isTransparent || mat === this.catchlightMat;
+      mat.opacity = mat === this.catchlightMat ? 0.34 * clamped : clamped;
+      mat.depthWrite = !isTransparent && mat !== this.catchlightMat;
     }
   }
 

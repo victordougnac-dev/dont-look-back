@@ -31,7 +31,9 @@ export type ScareEventType =
   | 'THE_FLICKER'
   | 'FALSE_SAFE_ROOM'
   | 'SUDDEN_CLOSE'
-  | 'CHASE_INITIATION';
+  | 'CHASE_INITIATION'
+  | 'CORNER_AMBUSH'
+  | 'CORNER_CROUCH';
 
 export type FlashlightRangeMode = 'CLOSE' | 'BALANCED' | 'LONG';
 
@@ -68,10 +70,26 @@ export interface ScareSpot {
 
 export interface CollectibleSpawn {
   id: string;
-  kind: 'battery' | 'fuse';
+  kind: 'battery' | 'fuse' | 'keycard' | 'lore';
   position: THREE.Vector3;
   collected: boolean;
   mesh?: THREE.Object3D;
+  loreTitle?: string;
+  loreBody?: string;
+  loreCategory?: string;
+}
+
+export interface PropCollider {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface LoreNoteDef {
+  title: string;
+  category: 'MEMO' | 'SECURITY LOG' | 'MAINTENANCE' | 'INCIDENT';
+  body: string;
 }
 
 export interface FluorescentFixture {
@@ -82,13 +100,15 @@ export interface FluorescentFixture {
   flickerTimer: number;
   flickerStrength: number;
   isDead: boolean;
+  isBroken?: boolean;
 }
 
 export interface LevelDefinition {
   id: number;
   name: string;
   subtitle: string;
-  grid: string[]; // '#' = wall, '.' = floor, 'S' = spawn, 'E' = exit, 'R' = safe room floor, 'B' = battery, 'K' = fuse/objective, 'L' = light, 'P' = patrol point
+  sectorCode: string;
+  grid: string[]; // '#' = wall, '.' = floor, 'S' = spawn, 'E' = exit, 'R' = safe room, 'B' = battery, 'K' = fuse/breaker, 'L' = light, 'P' = patrol, 'N' = lore note, 'G' = generator/control room, 'M' = security monitors/desk, 'H' = shelf/storage, 'D' = locked maintenance door, 'C' = keycard
   cellSize: number;
   wallHeight: number;
   fogColor: number;
@@ -99,6 +119,8 @@ export interface LevelDefinition {
   floorTint: number;
   ceilingTint: number;
   requiredFuses: number;
+  industrialFloor?: boolean;
+  loreNotes?: LoreNoteDef[];
   tuning: LevelEntityTuning;
 }
 
@@ -118,5 +140,17 @@ export interface PlayerSnapshot {
   health: number; // 0..3
   fusesCollected: number;
   fusesRequired: number;
+  hasKeycard: boolean;
+  notesFound: number;
   inSafeRoom: boolean;
 }
+
+export interface GameSaveData {
+  highestUnlockedLevel: number;
+  completedLevels: number[];
+  discoveredNotes: string[];
+  masterVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
+}
+

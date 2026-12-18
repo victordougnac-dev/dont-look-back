@@ -17,6 +17,9 @@ new GameEngine(canvas, uiRoot, (scene, level, quality, audio, hud) => {
   return {
     update: (dt, player, _level, flashlight, camera) =>
       scareDirector.update(dt, player, flashlight, camera),
+    getAI: () => entityAI,
+    getDirector: () => scareDirector,
+    getEntityModel: () => entityModel,
     dispose: () => {
       scene.remove(entityModel.rig.root);
       entityModel.dispose();
