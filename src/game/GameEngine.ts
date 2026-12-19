@@ -97,7 +97,7 @@ export class GameEngine {
   private quietAfterDisappearTimer = 0;
   private lastSnapshot: PlayerSnapshot | null = null;
   private manualAnimOverride: EntityAnimState | null = null;
-  private testPanelOpen = typeof window !== 'undefined' ? window.innerWidth >= 820 : true;
+  private testPanelOpen = typeof window !== 'undefined' ? window.innerWidth >= 560 : true;
   private allowTestModeButton = false;
 
   private animId = 0;
@@ -546,7 +546,7 @@ export class GameEngine {
     panel.className = 'panel interactive';
     panel.id = 'test-mode-panel';
     panel.style.cssText =
-      'position:fixed; top:14px; right:14px; width:276px; max-height:calc(100vh - 96px); overflow-y:auto; padding:10px 12px; z-index:15;';
+      'position:fixed; top:14px; right:14px; width:min(272px, calc(100vw - 28px)); max-height:calc(100vh - 96px); overflow-y:auto; padding:10px 12px; z-index:15;';
     const activeLvl = this.currentLevel?.definition.id ?? 0;
     panel.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">

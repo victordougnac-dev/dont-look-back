@@ -29,5 +29,5 @@ new GameEngine(
       },
     };
   },
-  { startOnMenu: true, allowTestModeButton: true, disablePointerLock: false }
+  { startInTestMode: true, allowTestModeButton: true, disablePointerLock: false }
 );
