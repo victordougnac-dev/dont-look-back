@@ -244,7 +244,10 @@ export class ScareDirector {
     if (
       aiRes.caughtPlayer &&
       !directJumpscare &&
-      this.dynamicDirector.shouldConvertChaseCatchToNonLethal(this.level.definition.id)
+      this.dynamicDirector.shouldConvertChaseCatchToNonLethal(
+        this.level.definition.id,
+        this.ai.chaseStyle
+      )
     ) {
       lethalCaught = false;
       this.audio.playScareSting(true);
@@ -681,7 +684,9 @@ export class ScareDirector {
     switch (type) {
       // ENCOUNTER A — Distant corridor charge (stands still far away -> sudden ultra-fast continuous charge)
       case 'CORRIDOR_CHARGE': {
-        const pos = this.findVisibleWalkableAhead(player, 11, 22, true);
+        const pos =
+          this.findVisibleWalkableAhead(player, 10, 22, true) ??
+          this.findVisibleWalkableAhead(player, 7.5, 22, false);
         if (!pos) return false;
         this.spawnScripted(pos, player.position, 'IDLE');
         this.activeScare = {
@@ -720,7 +725,9 @@ export class ScareDirector {
 
       // ENCOUNTER C — The head turn (looking away -> slow head turn + unnatural tilt + widening open mouth -> fast charge)
       case 'THE_HEAD_TURN': {
-        const pos = this.findVisibleWalkableAhead(player, 9.5, 18, true);
+        const pos =
+          this.findVisibleWalkableAhead(player, 8.5, 18, true) ??
+          this.findVisibleWalkableAhead(player, 6.8, 18, false);
         if (!pos) return false;
         this.spawnScripted(pos, player.position, 'STARE');
         const yawToPlayer = Math.atan2(
@@ -870,7 +877,9 @@ export class ScareDirector {
 
       // ENCOUNTER D — The head nod (stands down corridor -> unnatural head nod -> brief pause -> sudden fast rush)
       case 'THE_HEAD_NOD': {
-        const pos = this.findVisibleWalkableAhead(player, 8.5, 16.5, true);
+        const pos =
+          this.findVisibleWalkableAhead(player, 8.0, 17, true) ??
+          this.findVisibleWalkableAhead(player, 6.5, 17, false);
         if (!pos) return false;
         this.spawnScripted(pos, player.position, 'STARE');
         this.ai.manualStareNeckControl = true;
@@ -1578,8 +1587,8 @@ export class ScareDirector {
               flashlight.triggerEventFlicker(1.0, 0.72);
             }
             this.ai.animator.setState('CHASE');
-            const remaining = this.ai.chargeStepToward(player.position, 44, dt, 1.9);
-            if (remaining <= 1.96) {
+            const remaining = this.ai.chargeStepToward(player.position, 52, dt, 1.85);
+            if (remaining <= 1.92) {
               directJumpscare = true;
               scare.elapsed = scare.duration;
             } else if (!hasLOS && scare.elapsed > 2.2) {

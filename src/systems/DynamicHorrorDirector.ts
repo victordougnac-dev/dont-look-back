@@ -210,30 +210,30 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
   },
   THE_HEAD_TURN: {
     intent: 'Attack',
-    minLevel: 2,
-    allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 40,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 20,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 13,
+    baseWeight: 22,
   },
   THE_HEAD_NOD: {
     intent: 'Attack',
-    minLevel: 2,
-    allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 44,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 22,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 12,
+    baseWeight: 21,
   },
   CORRIDOR_CHARGE: {
     intent: 'Attack',
-    minLevel: 2,
-    allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 40,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 17,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 13,
+    baseWeight: 26,
   },
   CHASE_INITIATION: {
     intent: 'UnsettlingMovement',
@@ -551,10 +551,8 @@ export class DynamicHorrorDirector {
       sinceJumpscare >= 30 &&
       !ctx.stress.isNearObjective;
     const allowCorridorAttacks =
-      ctx.levelId >= 2 &&
-      sinceJumpscare >= 85 &&
-      !ctx.stress.isNearObjective &&
-      ctx.stress.level !== 'Calm';
+      sinceJumpscare >= 30 &&
+      !ctx.stress.isNearObjective;
 
     const scored: { type: ScareEventType; weight: number; intent: AnimationIntentCategory }[] = [];
 
@@ -563,6 +561,8 @@ export class DynamicHorrorDirector {
       if (!rule) continue;
 
       const isCornerLethal = type === 'PEEKER_CORNER_CHARGE' || type === 'CORNER_AMBUSH';
+      const isCorridorCharge =
+        type === 'CORRIDOR_CHARGE' || type === 'THE_HEAD_TURN' || type === 'THE_HEAD_NOD';
 
       // Hard gates
       if (ctx.levelId > 0 && ctx.levelId < rule.minLevel) continue;
@@ -587,7 +587,7 @@ export class DynamicHorrorDirector {
       if (ctx.stress.level === 'Calm') {
         if (rule.intent === 'Observation' || type === 'PEEKER_MISSING_OBSERVER') w *= 1.5;
         if (type === 'CHASE_INITIATION') w *= chaseDrySpell ? 1.8 : 1.1;
-        if (isCornerLethal) w *= 0.85;
+        if (isCornerLethal || isCorridorCharge) w *= 0.9;
         else if (rule.isLethalAttack) w = 0;
       } else if (ctx.stress.level === 'Alert') {
         if (
@@ -599,6 +599,7 @@ export class DynamicHorrorDirector {
         ) {
           w *= 1.65;
         }
+        if (isCorridorCharge) w *= 1.55;
         if (type === 'CHASE_INITIATION' || type === 'SUDDEN_CLOSE') w *= 1.35;
       } else if (ctx.stress.level === 'Nervous') {
         if (
@@ -610,7 +611,7 @@ export class DynamicHorrorDirector {
         ) {
           w *= 1.7;
         }
-        if (type === 'THE_HEAD_TURN' || type === 'CORRIDOR_CHARGE') w *= 1.25;
+        if (isCorridorCharge) w *= 1.75;
         if (ctx.stress.postScareErratic && type === 'DISAPPEARING_FIGURE') w *= 1.2;
       } else if (ctx.stress.level === 'Panicked') {
         if (
@@ -623,10 +624,11 @@ export class DynamicHorrorDirector {
         ) {
           w *= 1.55;
         }
-        if (rule.isLethalAttack && !isCornerLethal) w *= 0.75;
+        if (isCorridorCharge) w *= 1.55;
+        else if (rule.isLethalAttack && !isCornerLethal) w *= 0.75;
       }
 
-      if (rule.isLethalAttack && !isCornerLethal) {
+      if (rule.isLethalAttack && !isCornerLethal && !isCorridorCharge) {
         if (this.memory.metrics.lethalJumpscares === 0 && ctx.levelId >= 3) {
           w *= 1.4;
         } else if (this.memory.metrics.lethalJumpscares >= 2) {
@@ -645,6 +647,9 @@ export class DynamicHorrorDirector {
         (type === 'PEEKER_CORNER_CHARGE' ||
           type === 'CORNER_AMBUSH' ||
           type === 'CORNER_APPEARANCE' ||
+          type === 'CORRIDOR_CHARGE' ||
+          type === 'THE_HEAD_TURN' ||
+          type === 'THE_HEAD_NOD' ||
           type === 'SUDDEN_CLOSE' ||
           type === 'PEEKER_FALSE_DISAPPEAR')
       ) {
@@ -708,38 +713,36 @@ export class DynamicHorrorDirector {
     const sinceChase = this.getTimeSinceLastChase();
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const canFastRunAtPlayer =
-      levelId >= 2 &&
-      sinceJumpscare >= 95 &&
-      !stress.isNearObjective &&
-      stress.level !== 'Calm';
+      sinceJumpscare >= 32 &&
+      !stress.isNearObjective;
 
     const options: { outcome: DistantSightingOutcome; weight: number }[] = [
       {
         outcome: 'observe_then_chase',
-        weight: sinceChase > 28 ? 30 : 20,
+        weight: sinceChase > 28 ? 28 : 18,
       },
       {
         outcome: 'slow_stalk_approach',
-        weight: stress.level === 'Calm' || levelId <= 2 ? 24 : 16,
+        weight: stress.level === 'Calm' || levelId <= 2 ? 18 : 12,
       },
       {
         outcome: 'peek_another_corridor',
-        weight: 18,
+        weight: 16,
       },
       {
         outcome: 'run_around_corner',
-        weight: levelId >= 2 ? 16 : 12,
+        weight: levelId >= 2 ? 14 : 10,
       },
       {
         outcome: 'flicker_corner_reappear',
-        weight: stress.isDark ? 16 : 11,
+        weight: stress.isDark ? 14 : 10,
       },
       {
         outcome: 'run_at_player',
         weight: canFastRunAtPlayer
           ? stress.level === 'Panicked' || stress.level === 'Nervous'
-            ? 20
-            : 12
+            ? 34
+            : 24
           : 0,
       },
     ];
@@ -756,37 +759,45 @@ export class DynamicHorrorDirector {
   chooseChaseStyle(stress: StressSnapshot, levelId: number): ChaseStyle {
     const r = Math.random();
     if (stress.level === 'Calm') {
-      return r < 0.35
+      return r < 0.25
+        ? 'DIRECT_CHARGE'
+        : r < 0.55
         ? 'SILENT_PURSUIT'
-        : r < 0.72
+        : r < 0.8
         ? 'LONG_CORRIDOR_HUNT'
         : 'CORNER_AMBUSH';
     }
     if (levelId >= 3 && stress.level !== 'Alert') {
-      if (r < 0.25) return 'DIRECT_CHARGE';
-      if (r < 0.54) return 'LONG_CORRIDOR_HUNT';
-      if (r < 0.74) return 'CORNER_AMBUSH';
-      if (r < 0.88) return 'SILENT_PURSUIT';
+      if (r < 0.38) return 'DIRECT_CHARGE';
+      if (r < 0.62) return 'LONG_CORRIDOR_HUNT';
+      if (r < 0.78) return 'CORNER_AMBUSH';
+      if (r < 0.9) return 'SILENT_PURSUIT';
       return 'FAKE_ESCAPE';
     }
-    if (r < 0.2) return 'DIRECT_CHARGE';
-    if (r < 0.52) return 'LONG_CORRIDOR_HUNT';
-    if (r < 0.74) return 'CORNER_AMBUSH';
+    if (r < 0.32) return 'DIRECT_CHARGE';
+    if (r < 0.58) return 'LONG_CORRIDOR_HUNT';
+    if (r < 0.76) return 'CORNER_AMBUSH';
     if (r < 0.9) return 'SILENT_PURSUIT';
     return 'FAKE_ESCAPE';
   }
 
   /**
-   * Keeps lethal encounters balanced around ~1-2 per full playthrough without
-   * scripting forced deaths: after a recent death or 2+ deaths in a run, normal
-   * AI chase touches can resolve as non-lethal close-up scares instead.
+   * Keeps lethal encounters balanced while allowing DIRECT_CHARGE hunts to
+   * resolve as real lethal jumpscares across all levels once the brief post-scare
+   * grace window has passed.
    */
-  shouldConvertChaseCatchToNonLethal(levelId: number): boolean {
-    if (levelId <= 1) return true;
+  shouldConvertChaseCatchToNonLethal(
+    levelId: number,
+    chaseStyle?: ChaseStyle
+  ): boolean {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
-    if (sinceJumpscare < 175) return true;
-    if (this.memory.metrics.lethalJumpscares >= 2) {
-      return Math.random() < 0.92;
+    if (chaseStyle === 'DIRECT_CHARGE') {
+      return sinceJumpscare < 28;
+    }
+    if (levelId <= 1) return true;
+    if (sinceJumpscare < 150) return true;
+    if (this.memory.metrics.lethalJumpscares >= 3) {
+      return Math.random() < 0.8;
     }
     return false;
   }
@@ -796,21 +807,18 @@ export class DynamicHorrorDirector {
    */
   chooseObserverOutcome(
     stress: StressSnapshot,
-    levelId: number
+    _levelId: number
   ): 'vanish' | 'corner' | 'charge' | 'chase' {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const canAttack =
-      levelId >= 2 &&
-      sinceJumpscare >= 165 &&
-      this.memory.metrics.lethalJumpscares < 2 &&
-      !stress.isNearObjective &&
-      stress.level !== 'Calm';
+      sinceJumpscare >= 32 &&
+      !stress.isNearObjective;
 
     const r = Math.random();
     if (!canAttack) {
       return r < 0.48 ? 'chase' : r < 0.85 ? 'corner' : 'vanish';
     }
-    return r < 0.35 ? 'chase' : r < 0.62 ? 'charge' : r < 0.88 ? 'corner' : 'vanish';
+    return r < 0.44 ? 'charge' : r < 0.74 ? 'chase' : r < 0.92 ? 'corner' : 'vanish';
   }
 
   getCooldownFor(type: ScareEventType, stress: StressSnapshot): number {
