@@ -88,6 +88,7 @@ export interface BuiltLevel {
   hasLineOfSight: (from: THREE.Vector3, to: THREE.Vector3) => boolean;
   resolveCircleCollision: (pos: THREE.Vector3, radius: number) => void;
   updateLights: (dt: number, playerPos: THREE.Vector3, eventFlickerBoost: number) => void;
+  triggerLocalLightFailure: (worldPos: THREE.Vector3, durationSec?: number) => void;
   setFuseActivatedVisual: (collectible: CollectibleSpawn) => void;
   setExitUnlockedVisual: (unlocked: boolean) => void;
   unlockDoor: (door: LockedDoorRef) => void;
@@ -110,11 +111,11 @@ export function buildLevel(
 
   const ambient = new THREE.AmbientLight(
     definition.ambientColor,
-    definition.ambientIntensity
+    definition.ambientIntensity * 0.84
   );
   group.add(ambient);
 
-  const hemi = new THREE.HemisphereLight(0x344436, 0x080a08, 0.48);
+  const hemi = new THREE.HemisphereLight(0x344436, 0x060806, 0.36);
   group.add(hemi);
 
   const biome = definition.biome ?? (definition.industrialFloor ? 'underground' : 'offices');
@@ -295,15 +296,16 @@ export function buildLevel(
   const batteryBodyGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.24, 10);
   const batteryCapGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.04, 10);
   const batteryBodyMat = new THREE.MeshStandardMaterial({
-    color: 0x202820,
-    roughness: 0.4,
-    metalness: 0.4,
+    color: 0x1d221d,
+    roughness: 0.45,
+    metalness: 0.45,
   });
   const batteryGlowMat = new THREE.MeshStandardMaterial({
-    color: 0x99ef5c,
-    emissive: 0x62cc33,
-    emissiveIntensity: 1.4,
-    roughness: 0.25,
+    color: 0x729c52,
+    emissive: 0x2f541e,
+    emissiveIntensity: 0.35,
+    roughness: 0.35,
+    metalness: 0.3,
   });
 
   const fuseBoxGeo = new THREE.BoxGeometry(0.46, 0.62, 0.26);
@@ -315,17 +317,17 @@ export function buildLevel(
   const fuseLeverGeo = new THREE.BoxGeometry(0.09, 0.22, 0.09);
 
   const keycardMat = new THREE.MeshStandardMaterial({
-    color: 0x62e6ff,
-    emissive: 0x28b8db,
-    emissiveIntensity: 1.4,
-    roughness: 0.25,
+    color: 0x4ca6c4,
+    emissive: 0x19566e,
+    emissiveIntensity: 0.38,
+    roughness: 0.32,
   });
 
   const lorePaperMat = new THREE.MeshStandardMaterial({
-    color: 0xe6e0c2,
-    emissive: 0x5c5334,
-    emissiveIntensity: 0.65,
-    roughness: 0.85,
+    color: 0xd8d2b6,
+    emissive: 0x2e2918,
+    emissiveIntensity: 0.22,
+    roughness: 0.88,
   });
 
   const tubeGeo = new THREE.BoxGeometry(1.15, 0.05, 0.16);
@@ -405,7 +407,7 @@ export function buildLevel(
             signLabel,
             biome === 'poolrooms' ? '#2c7a78' : biome === 'mall' ? '#7d4d6b' : '#9c7a32'
           );
-        } else if (hash === 13 && quality !== 'low') {
+        } else if (hash === 13 || hash === 23) {
           propBuilder.buildScatteredFloorPapers(staticPropGroup, worldPos);
         } else if (hash === 19 && quality !== 'low') {
           const shelfPos = new THREE.Vector3(
@@ -582,8 +584,16 @@ export function buildLevel(
         }
       } else if (ch === 'C') {
         const cardGroup = new THREE.Group();
-        cardGroup.position.set(worldPos.x, 0.42, worldPos.z);
-        const card = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.02), keycardMat);
+        cardGroup.position.set(worldPos.x, 0, worldPos.z);
+        const stand = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.48, 0.36),
+          fuseBaseMat
+        );
+        stand.position.y = 0.24;
+        cardGroup.add(stand);
+        const card = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.015, 0.14), keycardMat);
+        card.position.set(0, 0.49, 0);
+        card.rotation.y = 0.35;
         cardGroup.add(card);
         group.add(cardGroup);
         collectibles.push({
@@ -630,20 +640,15 @@ export function buildLevel(
         });
       } else if (ch === 'B') {
         const bGroup = new THREE.Group();
-        bGroup.position.set(worldPos.x, 0.32, worldPos.z);
+        bGroup.position.set(worldPos.x, 0.085, worldPos.z);
+        bGroup.rotation.z = Math.PI / 2;
+        bGroup.rotation.y = (gx * 1.7 + gz * 0.9) % Math.PI;
 
         const body = new THREE.Mesh(batteryBodyGeo, batteryBodyMat);
         bGroup.add(body);
         const cap = new THREE.Mesh(batteryCapGeo, batteryGlowMat);
         cap.position.y = 0.135;
         bGroup.add(cap);
-        const ring = new THREE.Mesh(
-          new THREE.TorusGeometry(0.09, 0.012, 6, 12),
-          batteryGlowMat
-        );
-        ring.rotation.x = Math.PI / 2;
-        ring.position.y = 0.04;
-        bGroup.add(ring);
 
         group.add(bGroup);
         collectibles.push({
@@ -668,11 +673,11 @@ export function buildLevel(
         fGroup.add(box);
 
         const ledMat = new THREE.MeshStandardMaterial({
-          color: 0xff5a36,
-          emissive: 0xff4422,
-          emissiveIntensity: 1.8,
+          color: 0xa6422c,
+          emissive: 0x8c2a18,
+          emissiveIntensity: 0.72,
         });
-        const led = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), ledMat);
+        const led = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), ledMat);
         led.position.set(0, 0.16, 0.14);
         led.name = 'led';
         fGroup.add(led);
@@ -901,9 +906,9 @@ export function buildLevel(
   group.add(exitDoorMesh);
 
   const exitSignMat = new THREE.MeshStandardMaterial({
-    color: 0xff3b2f,
-    emissive: 0xff2b1f,
-    emissiveIntensity: 1.9,
+    color: 0x9e3228,
+    emissive: 0x7c1f18,
+    emissiveIntensity: 0.75,
   });
   const exitSign = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.9), exitSignMat);
   exitSign.position.set(exitPosition.x + cellSize * 0.4, 2.6, exitPosition.z);
@@ -920,6 +925,16 @@ export function buildLevel(
   }
 
   scene.add(group);
+
+  let localDarknessCenter: THREE.Vector3 | null = null;
+  let localDarknessTimer = 0;
+  let localDarknessDuration = 1.0;
+
+  const triggerLocalLightFailure = (worldPos: THREE.Vector3, durationSec = 1.15): void => {
+    localDarknessCenter = worldPos.clone();
+    localDarknessDuration = Math.max(0.4, durationSec);
+    localDarknessTimer = localDarknessDuration;
+  };
 
   const hasLineOfSight = (from: THREE.Vector3, to: THREE.Vector3): boolean => {
     const dx = to.x - from.x;
@@ -993,6 +1008,13 @@ export function buildLevel(
     playerPos: THREE.Vector3,
     eventFlickerBoost: number
   ): void => {
+    if (localDarknessTimer > 0) {
+      localDarknessTimer = Math.max(0, localDarknessTimer - dt);
+      if (localDarknessTimer <= 0) {
+        localDarknessCenter = null;
+      }
+    }
+
     const sorted = fixtures
       .map((f) => ({
         fixture: f,
@@ -1007,6 +1029,28 @@ export function buildLevel(
         f.material.emissiveIntensity = 0.03;
         continue;
       }
+
+      // Check local fluorescent failure blackout near relocating monster
+      if (localDarknessTimer > 0 && localDarknessCenter) {
+        const df = Math.hypot(
+          f.position.x - localDarknessCenter.x,
+          f.position.z - localDarknessCenter.z
+        );
+        if (df < 11.5) {
+          const phase = localDarknessTimer / Math.max(0.1, localDarknessDuration);
+          // Out completely for middle/early portion, then brief stutter flicker back on
+          if (phase > 0.28) {
+            f.material.emissiveIntensity = 0.02;
+            continue;
+          } else {
+            f.flickerTimer += dt;
+            const stutter = Math.sin(f.flickerTimer * 44) > 0.2 ? 0.55 : 0.04;
+            f.material.emissiveIntensity = f.baseEmissive * stutter;
+            continue;
+          }
+        }
+      }
+
       if (f.isDead && eventFlickerBoost <= 0.1) {
         f.material.emissiveIntensity = 0.06;
         continue;
@@ -1048,9 +1092,9 @@ export function buildLevel(
     const lever = collectible.mesh.getObjectByName('lever') as THREE.Mesh | undefined;
     if (led) {
       const mat = led.material as THREE.MeshStandardMaterial;
-      mat.color.setHex(0x7bff52);
-      mat.emissive.setHex(0x5ae632);
-      mat.emissiveIntensity = 2.0;
+      mat.color.setHex(0x55a840);
+      mat.emissive.setHex(0x377a24);
+      mat.emissiveIntensity = 0.92;
     }
     if (lever) {
       lever.rotation.x = 0.45;
@@ -1059,14 +1103,14 @@ export function buildLevel(
 
   const setExitUnlockedVisual = (unlocked: boolean): void => {
     if (unlocked) {
-      exitSignMat.color.setHex(0x6eff57);
-      exitSignMat.emissive.setHex(0x4be635);
-      exitSignMat.emissiveIntensity = 2.4;
-      exitDoorMat.emissive.setHex(0x163814);
+      exitSignMat.color.setHex(0x4a9e42);
+      exitSignMat.emissive.setHex(0x2f7c26);
+      exitSignMat.emissiveIntensity = 0.95;
+      exitDoorMat.emissive.setHex(0x0c210b);
     } else {
-      exitSignMat.color.setHex(0xff3b2f);
-      exitSignMat.emissive.setHex(0xff2b1f);
-      exitSignMat.emissiveIntensity = 1.9;
+      exitSignMat.color.setHex(0x9e3228);
+      exitSignMat.emissive.setHex(0x7c1f18);
+      exitSignMat.emissiveIntensity = 0.75;
       exitDoorMat.emissive.setHex(0x000000);
     }
   };
@@ -1081,9 +1125,9 @@ export function buildLevel(
     const led = door.mesh.getObjectByName('door-led') as THREE.Mesh | undefined;
     if (led) {
       led.material = new THREE.MeshStandardMaterial({
-        color: 0x73ef55,
-        emissive: 0x48cc2c,
-        emissiveIntensity: 1.6,
+        color: 0x55a840,
+        emissive: 0x377a24,
+        emissiveIntensity: 0.85,
       });
     }
   };
@@ -1122,6 +1166,7 @@ export function buildLevel(
     hasLineOfSight,
     resolveCircleCollision,
     updateLights,
+    triggerLocalLightFailure,
     setFuseActivatedVisual,
     setExitUnlockedVisual,
     unlockDoor,

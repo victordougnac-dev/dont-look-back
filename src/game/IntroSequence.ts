@@ -28,7 +28,6 @@ export class IntroSequence {
   private triggeredSecondApp = false;
   private triggeredHardBlack = false;
   private triggeredWakeSound = false;
-  private neckStartYaw = 0.36;
 
   private keyHandler: (e: KeyboardEvent) => void;
   private pointerHandler: () => void;
@@ -171,18 +170,41 @@ export class IntroSequence {
     this.animator.setState('DANCE');
     this.animator.setDanceTempo(1.0);
 
-    // Overlay layers: black curtain, sharp light flash, distressed moving horror title
+    const makeCreepyWord = (word: string, extraClass = '') => {
+      const chars = word
+        .split('')
+        .map((ch, i) => {
+          const seed = word.charCodeAt(i) * 13 + i * 7;
+          const dy = (((seed % 7) - 3) * 1.35).toFixed(1);
+          const rot = (((seed % 9) - 4) * 0.75).toFixed(2);
+          const sy = (0.93 + (seed % 5) * 0.045).toFixed(2);
+          const op = (0.86 + (seed % 4) * 0.035).toFixed(2);
+          return `<span class="t-ch" style="--dy:${dy}px;--rot:${rot}deg;--sy:${sy};--op:${op}">${ch}</span>`;
+        })
+        .join('');
+      return `<span class="t-word ${extraClass}">${chars}</span>`;
+    };
+
+    // Overlay layers: black curtain, sharp light flash, distressed eroded horror title
     this.overlay = document.createElement('div');
     this.overlay.className = 'intro-overlay';
     this.overlay.innerHTML = `
+      <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+        <defs>
+          <filter id="dlb-horror-erode" x="-10%" y="-20%" width="120%" height="140%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.065 0.14" numOctaves="2" seed="9" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </defs>
+      </svg>
       <div class="intro-black" id="intro-black"></div>
       <div class="intro-flash" id="intro-flash"></div>
       <div class="intro-vignette"></div>
       <div class="intro-title intro-title-creepy" id="intro-title" aria-hidden="true">
-        <span class="t-word t-drift-a">WHAT</span>
-        <span class="t-word t-odd t-drift-b">HAPPENED</span>
-        <span class="t-word t-drift-c">TO</span>
-        <span class="t-word t-odd2 t-drift-d">HIM?</span>
+        ${makeCreepyWord('WHAT', 't-drift-a')}
+        ${makeCreepyWord('HAPPENED', 't-odd t-drift-b')}
+        ${makeCreepyWord('TO', 't-drift-c')}
+        ${makeCreepyWord('HIM?', 't-odd2 t-drift-d')}
       </div>
     `;
 
@@ -243,6 +265,23 @@ export class IntroSequence {
     this.elapsed += dt;
     const t = this.elapsed;
 
+    // Unified smooth camera dolly (settles cleanly at t=9.6s and holds rock-steady through head turn)
+    if (t < 13.4) {
+      const u = THREE.MathUtils.clamp((t - 1.4) / 8.2, 0, 1);
+      const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
+      const camY = THREE.MathUtils.lerp(1.46, 1.52, s);
+      const camZ = THREE.MathUtils.lerp(-0.8, -6.8, s);
+      const lookY = THREE.MathUtils.lerp(1.22, 1.50, s);
+      const fov = THREE.MathUtils.lerp(62, 51, s);
+
+      if (Math.abs(this.camera.fov - fov) > 0.01) {
+        this.camera.fov = fov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.position.set(0, camY, camZ);
+      this.camera.lookAt(0, lookY, -12.4);
+    }
+
     // PART 1 (0.0 -> 10.2s): Black screen + quiet sound -> wide shot dance -> deliberate gradual slowdown
     if (t < 10.2) {
       const fadeIn = THREE.MathUtils.clamp((t - 1.3) / 1.7, 0, 1);
@@ -250,30 +289,26 @@ export class IntroSequence {
       this.flashEl.style.opacity = '0';
       this.entityModel.rig.root.visible = true;
 
-      // Wide establishing shot gliding slowly forward while keeping full body visible
-      const glide = THREE.MathUtils.clamp((t - 1.5) / 8.5, 0, 1);
-      const camZ = THREE.MathUtils.lerp(-0.8, -5.2, glide);
-      this.camera.fov = THREE.MathUtils.lerp(64, 56, glide);
-      this.camera.updateProjectionMatrix();
-      this.camera.position.set(0, 1.44, camZ);
-      this.camera.lookAt(0, 1.18, -12.4);
+      // Smoothly pre-angle body slightly during slowdown so there is zero snap at t=10.2s
+      const turnPrep = THREE.MathUtils.clamp((t - 8.2) / 2.0, 0, 1);
+      const turnEase = turnPrep * turnPrep * (3 - 2 * turnPrep);
+      this.entityModel.rig.root.rotation.y = THREE.MathUtils.lerp(0, -0.24, turnEase);
 
+      const distToCam = Math.abs(-12.4 - this.camera.position.z);
       if (t < 2.2) {
         this.animator.setDanceTempo(1.0);
-        this.audio.updateIntroAudio('hum', dt, 11.5, 1.0);
+        this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
       } else if (t < 6.8) {
-        // Normal bouncy tempo during first phrases
         this.animator.setDanceTempo(1.0);
-        this.audio.updateIntroAudio('dance', dt, Math.abs(-12.4 - camZ), 1.0);
+        this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
       } else {
-        // Deliberate, unsettling slowdown in both animation and music
         const slowP = (t - 6.8) / 3.4;
         const tempo = THREE.MathUtils.lerp(1.0, 0.14, Math.pow(slowP, 1.15));
         this.animator.setDanceTempo(tempo);
-        this.audio.updateIntroAudio('dance', dt, Math.abs(-12.4 - camZ), tempo);
+        this.audio.updateIntroAudio('dance', dt, distToCam, tempo);
       }
     }
-    // PART 2 (10.2 -> 13.4s): Stops dancing, unnatural head tilt, turns eyes to camera, mouth widens revealing teeth
+    // PART 2 (10.2 -> 13.4s): Camera locked still; creature stops, tilts head & widens jaw toward camera
     else if (t < 13.4) {
       const p = (t - 10.2) / 3.2;
       this.blackEl.style.opacity = '0';
@@ -281,33 +316,29 @@ export class IntroSequence {
 
       if (!this.triggeredFaceChange) {
         this.triggeredFaceChange = true;
-        this.neckStartYaw = this.entityModel.rig.neck.rotation.y || 0.28;
-        // Turn torso slightly aside so slow neck-only turn toward viewer feels wrong
-        this.entityModel.rig.root.rotation.y = -0.32;
         this.animator.setState('STARE', true);
         this.audio.playIntroMusicCut();
       }
 
-      // Camera pushes closer toward upper torso/face while keeping entire creature silhouette legible
-      const camZ = THREE.MathUtils.lerp(-5.2, -7.8, Math.min(1, p * 0.85));
-      this.camera.fov = THREE.MathUtils.lerp(56, 50, p);
-      this.camera.updateProjectionMatrix();
-      this.camera.position.set(0, 1.54, camZ);
-      this.camera.lookAt(0, 1.58, -12.4);
+      const headTurnT = 1 - Math.pow(1 - Math.min(1, p / 0.48), 2.2);
+      this.animator.setStareTargetAngle(0.24 * headTurnT, 0);
 
-      const headTurnT = 1 - Math.pow(1 - Math.min(1, p / 0.45), 2.2);
-      const neckTarget = THREE.MathUtils.lerp(this.neckStartYaw, 0.32, headTurnT);
-      this.entityModel.rig.neck.rotation.y = neckTarget;
+      // Coordinated unnatural head tilt & smooth anatomical jaw widening
+      const tiltT = Math.min(1, Math.max(0, (p - 0.12) / 0.55));
+      const tiltEase = tiltT * tiltT * (3 - 2 * tiltT);
+      this.animator.setCustomHeadTilt(THREE.MathUtils.lerp(0, -0.36, tiltEase));
 
-      // Unnatural sideways head tilt + gradually widening jaw
-      const tilt = THREE.MathUtils.lerp(0, -0.44, Math.min(1, Math.max(0, (p - 0.1) / 0.55)));
-      this.animator.setCustomHeadTilt(tilt);
-      const jawWiden = THREE.MathUtils.lerp(0.05, 0.96, Math.min(1, Math.max(0, (p - 0.18) / 0.5)));
-      this.animator.setCustomJaw(jawWiden);
+      const jawT = Math.min(1, Math.max(0, (p - 0.18) / 0.52));
+      const jawEase = jawT * jawT * (3 - 2 * jawT);
+      this.animator.setCustomJaw(THREE.MathUtils.lerp(0.04, 0.86, jawEase));
 
-      this.audio.updateIntroAudio('face_change', dt, Math.abs(-12.4 - camZ));
+      this.audio.updateIntroAudio(
+        'face_change',
+        dt,
+        Math.abs(-12.4 - this.camera.position.z)
+      );
     }
-    // PART 3 (13.4 -> 17.6s): Sharp light flash -> blackout -> alien vanishes cleanly -> empty return -> "WHAT HAPPENED TO HIM?"
+    // PART 3 (13.4 -> 17.6s): Sharp light flash -> blackout -> alien vanishes cleanly -> "WHAT HAPPENED TO HIM?"
     else if (t < 17.6) {
       const p = t - 13.4;
 
@@ -317,18 +348,15 @@ export class IntroSequence {
       }
 
       if (p < 0.16) {
-        // Sudden sharp light flash
         const flashAmt = 1 - p / 0.16;
         this.flashEl.style.opacity = String(0.95 * flashAmt);
         this.blackEl.style.opacity = String(Math.min(1, p / 0.12));
       } else if (p < 0.95) {
-        // Complete blackout while entity disappears cleanly (no visible fade/teleport)
         this.flashEl.style.opacity = '0';
         this.blackEl.style.opacity = '1';
         this.entityModel.rig.root.visible = false;
         this.audio.updateIntroAudio('black', dt, 10);
       } else {
-        // Light returns on empty room, displaying distressed "WHAT HAPPENED TO HIM?"
         if (!this.triggeredEmptyReturn) {
           this.triggeredEmptyReturn = true;
           this.entityModel.rig.root.visible = false;
@@ -349,12 +377,12 @@ export class IntroSequence {
         this.audio.updateIntroAudio('title', dt, 10);
       }
     }
-    // PART 4 (17.6 -> 20.05s): Distant corridor silhouette for ~0.4s, then exact 2.0-second total blackout
-    else if (t < 20.05) {
+    // PART 4 (17.6 -> 20.1s): Distant corridor silhouette for exactly 0.5s, then exact 2.0-second total blackout
+    else if (t < 20.1) {
       const p4 = t - 17.6;
 
-      if (p4 < 0.42) {
-        // ~0.4s distant corridor appearance showing full silhouette far away
+      if (p4 < 0.5) {
+        // 0.5s still corridor silhouette staring directly down the corridor
         if (!this.triggeredSecondApp) {
           this.triggeredSecondApp = true;
           this.titleEl.style.opacity = '0';
@@ -365,12 +393,12 @@ export class IntroSequence {
           this.entityModel.rig.root.visible = true;
           this.entityModel.rig.root.position.set(0, 0, -23.5);
           this.entityModel.rig.root.rotation.y = 0;
-          this.entityModel.rig.neck.rotation.y = 0;
-          this.animator.setCustomHeadTilt(-0.3);
-          this.animator.setCustomJaw(0.92);
+          this.animator.setStareTargetAngle(0, 0);
+          this.animator.setCustomHeadTilt(0);
+          this.animator.setCustomJaw(0.06);
           this.animator.setState('STARE', false);
 
-          this.camera.fov = 58;
+          this.camera.fov = 56;
           this.camera.updateProjectionMatrix();
           this.camera.position.set(0, 1.48, -3.5);
           this.camera.lookAt(0, 1.25, -23.5);
@@ -380,9 +408,11 @@ export class IntroSequence {
           this.corridorEndLight.intensity = 7.5;
           this.audio.playIntroSting();
         }
+        // Keep completely still during the 0.5s corridor reveal
+        this.animator.setStareTargetAngle(0, 0);
         this.audio.updateIntroAudio('corridor_flash', dt, 20);
       } else {
-        // Exact 2.0-second complete blackout (18.02s -> 20.02s), zero other images or transition fades
+        // Exact 2.0-second complete blackout (18.10s -> 20.10s)
         if (!this.triggeredHardBlack) {
           this.triggeredHardBlack = true;
           this.blackEl.style.transition = 'none';
@@ -393,7 +423,7 @@ export class IntroSequence {
         this.audio.updateIntroAudio('black', dt, 20);
       }
     }
-    // PART 5 (20.05s+): Wake-up sound & floor wake-up inside THE INFINITE OFFICES
+    // PART 5 (20.1s+): Wake-up sound & floor wake-up inside THE INFINITE OFFICES
     else {
       if (!this.triggeredWakeSound) {
         this.triggeredWakeSound = true;

@@ -32,7 +32,7 @@ export class HUD {
 
       <div class="${isTestMode ? 'panel hud-top-left' : 'hud-minimal-top'}">
         <div class="hud-level-title" id="hud-level">${levelName}</div>
-        <div class="hud-objective" id="hud-objective">Power Breakers: 0 / 3</div>
+        <div class="hud-objective" id="hud-objective">Junctions: 0 / 3</div>
         ${isTestMode ? '<div class="hud-pacing-tag" id="hud-pacing">EXPLORATION</div>' : ''}
       </div>
 
@@ -99,8 +99,8 @@ export class HUD {
 
     const baseObj =
       snap.fusesCollected >= snap.fusesRequired
-        ? 'All Breakers Powered — Find the Exit'
-        : `Power Breakers: ${snap.fusesCollected} / ${snap.fusesRequired}`;
+        ? 'Power Online — Reach Transition Lift'
+        : `Junctions: ${snap.fusesCollected} / ${snap.fusesRequired}`;
     const extras: string[] = [];
     if (snap.hasKeycard) extras.push('Keycard');
     if (snap.notesFound > 0) extras.push(`Logs: ${snap.notesFound}`);

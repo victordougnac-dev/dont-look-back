@@ -18,6 +18,7 @@ interface ActiveScare {
   startPos: THREE.Vector3;
   endPos?: THREE.Vector3;
   triggeredPeak: boolean;
+  triggeredLightOut?: boolean;
   triggeredBlackout: boolean;
   triggeredCharge: boolean;
   initialBodyYaw: number;
@@ -683,6 +684,8 @@ export class ScareDirector {
     this.ai.isScriptedOverride = true;
     this.ai.manualStareNeckControl = false;
     this.ai.position.copy(pos);
+    this.ai.position.y = 0;
+    this.ai.model.rig.root.position.y = 0;
     this.ai.model.rig.root.visible = true;
     this.ai.model.setOpacity(1);
     this.ai.animator.resetDisappear();
@@ -694,8 +697,17 @@ export class ScareDirector {
     this.activeScare = null;
     this.ai.isScriptedOverride = false;
     this.ai.manualStareNeckControl = false;
+    this.ai.position.y = 0;
+    this.ai.model.rig.root.position.y = 0;
     this.ai.model.rig.root.visible = true;
     this.ai.animator.resetDisappear();
+  }
+
+  private vanishUnderDarkness(blackoutMs = 360, lightDuration = 1.05): void {
+    this.level.triggerLocalLightFailure(this.ai.position, lightDuration);
+    this.hud.triggerBlackout(blackoutMs);
+    this.audio.playBlackoutCut();
+    this.ai.model.rig.root.visible = false;
   }
 
   private updateActiveScare(
@@ -734,9 +746,9 @@ export class ScareDirector {
             flashlight.triggerEventFlicker(1.4, 0.7);
           }
           this.ai.animator.setState('CHASE');
-          // Smooth, extremely fast direct run from distant position -> jumpscare distance
-          const remaining = this.ai.chargeStepToward(player.position, 15.0, dt);
-          if (remaining <= 1.6) {
+          // Continuous velocity-matched sprint directly from distant spot into jumpscare frame
+          const remaining = this.ai.chargeStepToward(player.position, 12.6, dt);
+          if (remaining <= 1.85) {
             directJumpscare = true;
             scare.elapsed = scare.duration;
           }
@@ -745,14 +757,19 @@ export class ScareDirector {
       }
 
       case 'DISAPPEARING_FIGURE': {
-        flickerBoost = scare.elapsed < 0.95 ? 0.95 : 0;
-        if (scare.elapsed >= 0.95 && !scare.triggeredBlackout) {
+        flickerBoost = scare.elapsed < 0.9 ? 0.95 : 0;
+        if (scare.elapsed >= 0.55 && !scare.triggeredLightOut) {
+          scare.triggeredLightOut = true;
+          this.level.triggerLocalLightFailure(this.ai.position, 1.35);
+          flashlight.triggerEventFlicker(0.95, 0.85);
+        }
+        if (scare.elapsed >= 0.92 && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(580);
+          this.hud.triggerBlackout(480);
           this.audio.playBlackoutCut();
         }
-        if (scare.elapsed >= 1.12 && !scare.triggeredPeak) {
-          // Vanish cleanly during total blackout (zero visible fade or teleport!)
+        if (scare.elapsed >= 1.04 && !scare.triggeredPeak) {
+          // Vanish cleanly while local fluorescent is out and screen is dark
           scare.triggeredPeak = true;
           this.ai.model.rig.root.visible = false;
           this.ai.pendingCornerAmbush = true;
@@ -772,9 +789,9 @@ export class ScareDirector {
           // Smoothly rotate head only toward player, tilt unnaturally, and widen mouth
           const ease = 1 - Math.pow(1 - p, 2);
           this.ai.animator.setStareTargetAngle(relDiff * ease, 0);
-          this.ai.animator.setCustomHeadTilt(-0.42 * ease);
+          this.ai.animator.setCustomHeadTilt(-0.36 * ease);
           this.ai.animator.setCustomJaw(
-            THREE.MathUtils.lerp(0.06, 0.96, Math.max(0, (scare.elapsed - 0.55) / 1.25))
+            THREE.MathUtils.lerp(0.05, 0.88, Math.max(0, (scare.elapsed - 0.55) / 1.25))
           );
           this.ai.animator.setState('STARE');
         } else {
@@ -787,8 +804,8 @@ export class ScareDirector {
             flashlight.triggerEventFlicker(1.2, 0.75);
           }
           this.ai.animator.setState('CHASE');
-          const remaining = this.ai.chargeStepToward(player.position, 15.5, dt);
-          if (remaining <= 1.6) {
+          const remaining = this.ai.chargeStepToward(player.position, 12.8, dt);
+          if (remaining <= 1.85) {
             directJumpscare = true;
             scare.elapsed = scare.duration;
           }
@@ -809,11 +826,8 @@ export class ScareDirector {
           this.audio.playAppearanceCue('corner');
           flashlight.triggerEventFlicker(0.95, 0.85);
         } else if (scare.triggeredPeak && scare.elapsed > scare.duration - 0.55 && !scare.triggeredBlackout) {
-          // Disappear cleanly behind a short flicker blackout instead of chasing every time
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(360);
-          this.audio.playBlackoutCut();
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(360, 1.05);
         }
         break;
       }
@@ -834,16 +848,17 @@ export class ScareDirector {
           !scare.triggeredBlackout
         ) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(360);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(360, 1.0);
         }
         break;
       }
 
       case 'QUICK_CROSSING': {
         if (scare.endPos) {
+          this.ai.animator.setMovementSpeed(6.5);
           const t = Math.min(1, scare.elapsed / 0.85);
           this.ai.position.lerpVectors(scare.startPos, scare.endPos, t);
+          this.ai.position.y = 0;
           if (t >= 0.96) {
             this.ai.model.rig.root.visible = false;
           }
@@ -858,8 +873,7 @@ export class ScareDirector {
         );
         if (((playerLooking && scare.elapsed > 0.9) || distToPlayer < 3.6) && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(320);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(320, 0.95);
         }
         break;
       }
@@ -882,8 +896,7 @@ export class ScareDirector {
         }
         if ((distToPlayer < 5.5 || scare.elapsed > scare.duration - 0.5) && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(360);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(360, 1.05);
         }
         break;
       }
@@ -893,11 +906,10 @@ export class ScareDirector {
         if (playerLooking && !scare.triggeredPeak) {
           scare.triggeredPeak = true;
           this.audio.playScareSting(true);
-          this.hud.triggerScareFlash(180);
+          this.hud.triggerScareFlash(160);
         } else if (scare.elapsed > scare.duration - 0.45 && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(340);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(340, 1.0);
         }
         break;
       }
@@ -906,8 +918,7 @@ export class ScareDirector {
         flickerBoost = 0.55;
         if ((distToPlayer < 3.2 || scare.elapsed > scare.duration - 0.5) && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(360);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(360, 1.0);
         }
         break;
       }
@@ -920,8 +931,7 @@ export class ScareDirector {
         );
         if (scare.elapsed > scare.duration - 0.45 && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
-          this.hud.triggerBlackout(340);
-          this.ai.model.rig.root.visible = false;
+          this.vanishUnderDarkness(340, 1.0);
         }
         break;
       }

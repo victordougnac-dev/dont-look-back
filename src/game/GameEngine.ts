@@ -519,8 +519,8 @@ export class GameEngine {
     this.hud.mountInGame(def.name, testSession);
     if (testSession) {
       this.mountTestControlsBar();
+      this.hud.showSubtitle(def.subtitle, 3200);
     }
-    this.hud.showSubtitle(def.subtitle, 3600);
 
     if (wakeFromFloor && !testSession) {
       this.mode = 'waking';
@@ -914,13 +914,13 @@ export class GameEngine {
         if (c.mesh) c.mesh.visible = false;
         this.flashlight.addSpareBattery(1);
         this.audio.playPickup('battery');
-        this.hud.showSubtitle('Picked up Battery (+1 spare / recharge).', 1700);
+        this.hud.showSubtitle('Battery cell stored.', 1400);
       } else if (c.kind === 'keycard') {
         c.collected = true;
         if (c.mesh) c.mesh.visible = false;
         this.hasKeycard = true;
         this.audio.playPickup('battery');
-        this.hud.showSubtitle('Picked up Maintenance Security Keycard.', 2400);
+        this.hud.showSubtitle('Security keycard taken.', 1800);
       } else if (c.kind === 'lore') {
         if (!c.collected) {
           c.collected = true;
@@ -951,13 +951,13 @@ export class GameEngine {
         if (this.fusesCollected >= this.currentLevel.definition.requiredFuses) {
           this.currentLevel.setExitUnlockedVisual(true);
           this.hud.showSubtitle(
-            'ELEVATOR UNLOCKED! Head to the green transition door.',
-            3200
+            'Power restored. Reach the transition lift.',
+            2600
           );
         } else {
           this.hud.showSubtitle(
-            `Breaker powered (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses}).`,
-            1800
+            `Junction engaged (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses}).`,
+            1500
           );
         }
       }
@@ -965,19 +965,19 @@ export class GameEngine {
       if (this.hasKeycard) {
         this.currentLevel.unlockDoor(target.lockedDoor);
         this.audio.playPickup('fuse');
-        this.hud.showSubtitle('Maintenance Door unlocked with Keycard.', 2000);
+        this.hud.showSubtitle('Maintenance door unlocked.', 1600);
       } else {
-        this.hud.showSubtitle('Locked — requires Blue Security Keycard.', 2200);
+        this.hud.showSubtitle('Locked — security keycard required.', 1800);
       }
     } else if (target.atExit) {
       if (this.fusesCollected >= this.currentLevel.definition.requiredFuses) {
         this.handleLevelWin(false);
       } else {
         this.hud.showSubtitle(
-          `Exit locked — power ${
+          `Power offline — ${
             this.currentLevel.definition.requiredFuses - this.fusesCollected
-          } more breaker(s).`,
-          2000
+          } junction(s) remaining.`,
+          1800
         );
       }
     }
@@ -1050,12 +1050,13 @@ export class GameEngine {
     });
   }
 
-  private startFullScreenJumpscare(forcedVariant?: number): void {
+  private startFullScreenJumpscare(forcedVariant?: number, fromCharge = false): void {
     if (!this.directorHooks || this.mode === 'jumpscare' || this.mode === 'caught') return;
     this.mode = 'jumpscare';
     this.jumpscareTimer = 0;
     this.jumpscareDuration = 1.15;
-    this.jumpscareVariant = forcedVariant ?? Math.floor(Math.random() * 3);
+    this.jumpscareVariant =
+      forcedVariant ?? (fromCharge ? 0 : Math.floor(Math.random() * 3));
 
     this.player.setEnabled(false);
     if (document.pointerLockElement) {
@@ -1069,15 +1070,18 @@ export class GameEngine {
     ai.animator.setState('JUMPSCARE');
 
     // Dedicated close-up scare light balanced so mottled green pores & black eyes read without white blowout
-    this.jumpscareLight = new THREE.PointLight(0xbfe6a8, 7.5, 5.5, 1.0);
+    this.jumpscareLight = new THREE.PointLight(0xbfe6a8, 7.0, 5.5, 1.0);
     this.scene.add(this.jumpscareLight);
 
     // Portrait FOV avoids wide-angle distortion while keeping full head, neck & upper shoulders framed
     this.camera.fov = 54;
     this.camera.updateProjectionMatrix();
 
-    this.hud.triggerScareFlash(420);
-    this.audio.playJumpscareRoar(this.jumpscareVariant);
+    // Seamless handoff distance when lunging directly out of a corridor charge
+    this.jumpscareVariant = fromCharge ? -1 : this.jumpscareVariant;
+
+    this.hud.triggerScareFlash(380);
+    this.audio.playJumpscareRoar(Math.max(0, this.jumpscareVariant));
   }
 
   private updateFullScreenJumpscare(dt: number): void {
@@ -1085,7 +1089,7 @@ export class GameEngine {
     this.jumpscareTimer += dt;
 
     const t = Math.min(1, this.jumpscareTimer / this.jumpscareDuration);
-    const lunge = 1 - Math.pow(1 - Math.min(1, t * 4.2), 3);
+    const lunge = 1 - Math.pow(1 - Math.min(1, t * 4.5), 3);
 
     // Smoothly level pitch toward face height before extracting camera basis vectors
     const basePitch = THREE.MathUtils.lerp(this.player.pitch, 0.03, Math.min(1, t * 6.5));
@@ -1095,8 +1099,8 @@ export class GameEngine {
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
-    let startDist = 2.15;
-    let endDist = 1.04;
+    let startDist = this.jumpscareVariant === -1 ? 1.82 : 2.15;
+    let endDist = 1.06;
     // Center camera at eye/cheek height (~1.86m) so full cranium dome, eyes, jaw, neck & shoulders fit in frame
     let yShift = -1.86;
     let xOffset = 0;
@@ -1104,16 +1108,16 @@ export class GameEngine {
 
     if (this.jumpscareVariant === 1) {
       // Corner lunge from left with subtle unnatural head tilt
-      startDist = 2.25;
-      endDist = 1.02;
-      xOffset = (1 - lunge) * -0.28 + 0.02;
-      headRoll = 0.22;
+      startDist = 2.22;
+      endDist = 1.04;
+      xOffset = (1 - lunge) * -0.26 + 0.02;
+      headRoll = 0.2;
       yShift = -1.85;
     } else if (this.jumpscareVariant === 2) {
       // Low rise directly into view
-      startDist = 2.2;
+      startDist = 2.18;
       endDist = 1.08;
-      yShift = THREE.MathUtils.lerp(-2.22, -1.86, lunge);
+      yShift = THREE.MathUtils.lerp(-2.18, -1.86, lunge);
       headRoll = -0.16;
     }
 
@@ -1146,7 +1150,7 @@ export class GameEngine {
     }
 
     // Sharp initial camera shake impact that settles enough to read the expression clearly
-    const shakeAmp = Math.max(0, 1 - t * 1.15) * 0.038;
+    const shakeAmp = Math.max(0, 1 - t * 1.15) * 0.036;
     this.camera.rotation.z = Math.sin(this.jumpscareTimer * 56) * shakeAmp;
     this.camera.rotation.x = basePitch + Math.cos(this.jumpscareTimer * 48) * shakeAmp * 0.55;
 
@@ -1156,6 +1160,11 @@ export class GameEngine {
   }
 
   private finishJumpscareToGameOver(): void {
+    if (this.directorHooks) {
+      const ai = this.directorHooks.getAI();
+      ai.position.y = 0;
+      ai.model.rig.root.position.y = 0;
+    }
     if (this.jumpscareLight) {
       this.scene.remove(this.jumpscareLight);
       this.jumpscareLight.dispose();
@@ -1204,12 +1213,12 @@ export class GameEngine {
       if (this.player.health > 0) {
         this.hud.triggerScareFlash(320);
         this.audio.playScareSting(true);
-        this.hud.showSubtitle('IT GRAZED YOU — RUN!', 2200);
+        this.hud.showSubtitle('Get back — keep moving.', 2000);
         return;
       }
     }
 
-    this.startFullScreenJumpscare();
+    this.startFullScreenJumpscare(undefined, directJumpscare);
   }
 
   private loop = (): void => {
@@ -1259,13 +1268,6 @@ export class GameEngine {
     if (this.mode === 'playing' && this.currentLevel && this.flashlight) {
       this.player.update(dt, this.camera, this.currentLevel);
       this.flashlight.update(dt, this.camera);
-
-      for (const c of this.currentLevel.collectibles) {
-        if (!c.collected && (c.kind === 'battery' || c.kind === 'keycard') && c.mesh) {
-          c.mesh.rotation.y += dt * 1.4;
-          c.mesh.position.y = 0.34 + Math.sin(now * 0.003 + c.position.x) * 0.04;
-        }
-      }
 
       const gridCell = this.currentLevel.worldToGrid(this.player.position);
       const snapshot: PlayerSnapshot = {

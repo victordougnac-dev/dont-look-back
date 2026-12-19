@@ -411,9 +411,9 @@ export class GreenEntityModel {
       head.add(tooth);
     }
 
-    // Coherent articulated Lower Jaw (smoothly opens from fixed smile to terrifying gaping maw)
+    // Coherent articulated Lower Jaw anchored at TMJ hinge (rotates downward without detaching)
     const jawPivot = new THREE.Group();
-    jawPivot.position.set(0, 0.044, 0.026);
+    jawPivot.position.set(0, 0.036, 0.016);
     head.add(jawPivot);
 
     const jawBlackInterior = new THREE.Mesh(
@@ -421,12 +421,12 @@ export class GreenEntityModel {
       mouthVoidMat
     );
     jawBlackInterior.scale.set(0.95, 0.32, 0.8);
-    jawBlackInterior.position.set(0, -0.008, 0.048);
+    jawBlackInterior.position.set(0, -0.004, 0.056);
     jawPivot.add(jawBlackInterior);
 
     // Lower jaw uses pore-matched skinMaterial so face-map eye/nose shadows never map onto the chin
     const lowerJawMesh = new THREE.Mesh(createCoherentJawGeometry(), skinMaterial);
-    lowerJawMesh.position.set(0, -0.032, 0.048);
+    lowerJawMesh.position.set(0, -0.025, 0.058);
     jawPivot.add(lowerJawMesh);
 
     const lowerGum = new THREE.Mesh(
@@ -434,7 +434,7 @@ export class GreenEntityModel {
       darkRedGumMat
     );
     lowerGum.rotation.x = Math.PI;
-    lowerGum.position.set(0, 0.004, 0.084);
+    lowerGum.position.set(0, 0.01, 0.094);
     lowerGum.scale.set(1.0, 0.3, 0.6);
     jawPivot.add(lowerGum);
 
@@ -443,7 +443,7 @@ export class GreenEntityModel {
       skinMaterial
     );
     lowerSmileLip.rotation.x = Math.PI;
-    lowerSmileLip.position.set(0, 0.0, 0.089);
+    lowerSmileLip.position.set(0, 0.006, 0.099);
     lowerSmileLip.scale.set(1.02, 0.32, 0.6);
     jawPivot.add(lowerSmileLip);
 
@@ -454,8 +454,8 @@ export class GreenEntityModel {
       tooth.scale.y = 0.74 + ((Math.abs(i * 23) % 4) * 0.16);
       tooth.position.set(
         Math.sin(angle) * 0.054,
-        -0.002 + Math.abs(i) * 0.0022,
-        0.086 - (1 - Math.cos(angle)) * 0.036
+        0.004 + Math.abs(i) * 0.0022,
+        0.096 - (1 - Math.cos(angle)) * 0.036
       );
       jawPivot.add(tooth);
     }
@@ -657,13 +657,12 @@ export class GreenEntityModel {
 
   setJawOpen(amount: number): void {
     const clamped = THREE.MathUtils.clamp(amount, 0, 1);
-    this.rig.jawPivot.rotation.x = clamped * 0.96;
-    this.rig.jawPivot.position.y = 0.012 - clamped * 0.028;
-    // Slight intimidating brow dip and head scale pop during jumpscare mouth open
-    this.rig.browPivot.position.y = 0.195 - clamped * 0.018;
-    this.rig.browPivot.rotation.x = clamped * 0.25;
-    const headScale = 1 + clamped * 0.12;
-    this.rig.head.scale.set(headScale, headScale, headScale);
+    this.rig.jawPivot.rotation.x = clamped * 0.72;
+    this.rig.jawPivot.position.y = 0.036;
+    // Subtle brow tension without swelling or detaching the jaw
+    this.rig.browPivot.position.y = 0.185 - clamped * 0.012;
+    this.rig.browPivot.rotation.x = clamped * 0.22;
+    this.rig.head.scale.set(1, 1, 1);
   }
 
   setOpacity(alpha: number): void {

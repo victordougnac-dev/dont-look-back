@@ -121,6 +121,9 @@ export class GreenEntityAI {
         this.lookBackCooldown <= 0 && Math.random() < fakeChance;
     } else if (next === 'DISAPPEAR') {
       this.animator.resetDisappear();
+      if (this.hasLineOfSightToPlayer || this.isPlayerLookingAtMe) {
+        this.level.triggerLocalLightFailure(this.position, 0.95);
+      }
     }
   }
 
@@ -158,7 +161,7 @@ export class GreenEntityAI {
 
   relocateHiddenFromPlayer(
     player: PlayerSnapshot,
-    minDist = 11,
+    minDist = 13,
     preferAheadCorner = false
   ): void {
     const cells = this.level.walkableCells;
@@ -170,7 +173,7 @@ export class GreenEntityAI {
     for (const c of cells) {
       const wp = this.level.gridToWorld(c.gx, c.gz, 0);
       const dist = wp.distanceTo(player.position);
-      if (dist < minDist || dist > 26) continue;
+      if (dist < minDist || dist > 28) continue;
 
       const toCell = new THREE.Vector3().subVectors(wp, player.position);
       toCell.y = 0;
@@ -180,11 +183,12 @@ export class GreenEntityAI {
       const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
       const visible = this.level.hasLineOfSight(playerEye, cellEye);
 
-      if (visible && dot > 0.15) continue;
+      // Strictly forbid any position with line of sight to the player
+      if (visible) continue;
 
-      if (preferAheadCorner && !visible && dot > 0.3 && dist >= 7.5 && dist <= 18) {
+      if (preferAheadCorner && dot > 0.3 && dist >= 8.0 && dist <= 18) {
         hiddenAheadAroundCorner.push(wp);
-      } else if (!visible || dot < -0.2) {
+      } else {
         hiddenBehindOrOccluded.push(wp);
       }
     }
@@ -205,6 +209,7 @@ export class GreenEntityAI {
     }
 
     this.position.copy(chosen);
+    this.position.y = 0;
     this.model.rig.root.position.copy(this.position);
     this.model.setOpacity(1);
     this.animator.resetDisappear();
@@ -226,6 +231,7 @@ export class GreenEntityAI {
         ? candidates[Math.floor(Math.random() * candidates.length)]
         : this.pickFarPatrolPoint(playerPos);
     this.position.copy(chosen);
+    this.position.y = 0;
     this.model.rig.root.position.copy(this.position);
     this.model.setOpacity(1);
     this.animator.resetDisappear();
@@ -317,8 +323,10 @@ export class GreenEntityAI {
 
     const nx = dx / dist;
     const nz = dz / dist;
+    this.animator.setMovementSpeed(speed);
     this.position.x += nx * speed * dt;
     this.position.z += nz * speed * dt;
+    this.position.y = 0;
     this.level.resolveCircleCollision(this.position, 0.38);
 
     const desiredYaw = Math.atan2(nx, nz);
@@ -338,6 +346,7 @@ export class GreenEntityAI {
    * Continuous high-speed corridor charge toward player without small teleport steps.
    */
   chargeStepToward(targetWorld: THREE.Vector3, speed: number, dt: number): number {
+    this.animator.setMovementSpeed(speed);
     const dx = targetWorld.x - this.position.x;
     const dz = targetWorld.z - this.position.z;
     const straightDist = Math.hypot(dx, dz);
@@ -350,6 +359,7 @@ export class GreenEntityAI {
       const step = Math.min(straightDist, speed * dt);
       this.position.x += (dx / straightDist) * step;
       this.position.z += (dz / straightDist) * step;
+      this.position.y = 0;
       this.level.resolveCircleCollision(this.position, 0.36);
       this.yaw = Math.atan2(dx, dz);
     } else {
@@ -680,8 +690,9 @@ export class GreenEntityAI {
       }
 
       case 'DISAPPEAR': {
-        this.animator.setState('DISAPPEAR');
-        if (this.animator.disappearProgress >= 1) {
+        this.animator.setState('IDLE');
+        if (!this.hasLineOfSightToPlayer || this.stateTimer >= 0.34) {
+          this.model.rig.root.visible = false;
           const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.25;
           this.relocateHiddenFromPlayer(player, 14, relocateAhead);
         }
