@@ -396,17 +396,17 @@ export class GreenEntityModel {
     upperGum.scale.set(0.92, 0.34, 0.56);
     head.add(upperGum);
 
-    const toothGeo = new THREE.ConeGeometry(0.0044, 0.022, 4);
+    const toothGeo = new THREE.ConeGeometry(0.0042, 0.021, 4);
     for (let i = -5; i <= 5; i++) {
-      const angle = (i / 5.3) * 1.05;
+      const angle = (i / 5.4) * 0.88;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = Math.PI * 0.94;
       const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0012;
-      tooth.scale.y = 0.8 + ((Math.abs(i * 19) % 4) * 0.18);
+      tooth.scale.y = 0.78 + ((Math.abs(i * 19) % 4) * 0.16);
       tooth.position.set(
-        Math.sin(angle) * 0.062,
-        0.027 + Math.abs(i) * 0.0028 + jitter,
-        0.108 - (1 - Math.cos(angle)) * 0.04
+        Math.sin(angle) * 0.054,
+        0.03 + Math.abs(i) * 0.0024 + jitter,
+        0.104 - (1 - Math.cos(angle)) * 0.036
       );
       head.add(tooth);
     }
@@ -448,14 +448,14 @@ export class GreenEntityModel {
     jawPivot.add(lowerSmileLip);
 
     for (let i = -5; i <= 5; i++) {
-      const angle = (i / 5.3) * 0.98;
+      const angle = (i / 5.4) * 0.84;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = -0.08;
-      tooth.scale.y = 0.74 + ((Math.abs(i * 23) % 4) * 0.16);
+      tooth.scale.y = 0.7 + ((Math.abs(i * 23) % 4) * 0.15);
       tooth.position.set(
-        Math.sin(angle) * 0.054,
-        0.004 + Math.abs(i) * 0.0022,
-        0.096 - (1 - Math.cos(angle)) * 0.036
+        Math.sin(angle) * 0.048,
+        0.004 + Math.abs(i) * 0.002,
+        0.092 - (1 - Math.cos(angle)) * 0.032
       );
       jawPivot.add(tooth);
     }
