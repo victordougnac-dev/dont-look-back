@@ -194,18 +194,19 @@ export class ScareDirector {
       !player.inSafeRoom
     ) {
       this.ai.pendingCornerAmbush = false;
-      const canCornerCharge =
-        this.level.definition.id >= 2 &&
-        !this.dynamicDirector.shouldConvertChaseCatchToNonLethal(this.level.definition.id) &&
-        Math.random() < 0.25;
-      const cornerType: ScareEventType = canCornerCharge
-        ? 'PEEKER_CORNER_CHARGE'
+      const canCornerLethal =
+        this.dynamicDirector.getTimeSinceLastJumpscare() >= 25;
+      const cornerRoll = Math.random();
+      const cornerType: ScareEventType = canCornerLethal && cornerRoll < 0.72
+        ? cornerRoll < 0.4
+          ? 'PEEKER_CORNER_CHARGE'
+          : 'CORNER_AMBUSH'
         : Math.random() < 0.45
         ? 'THE_PEEKER'
         : 'CORNER_APPEARANCE';
       if (this.startScare(cornerType, player, flashlight)) {
         this.activeRecord = this.dynamicDirector.recordEncounterStart(cornerType);
-        this.scareCooldown = Math.max(9, tuning.minScareCooldown * 0.8);
+        this.scareCooldown = Math.max(8, tuning.minScareCooldown * 0.75);
       }
     } else if (
       this.graceTimer <= 0 &&
@@ -745,8 +746,7 @@ export class ScareDirector {
       }
 
       // ENCOUNTER D — Corner appearance (hidden around corner until player turns -> disappears on flicker/blackout)
-      case 'CORNER_APPEARANCE':
-      case 'CORNER_AMBUSH': {
+      case 'CORNER_APPEARANCE': {
         const pos = this.findBlindCornerAhead(player, 5.5, 13.5);
         if (!pos) return false;
         this.spawnScripted(pos, player.position, 'IDLE');
@@ -754,6 +754,26 @@ export class ScareDirector {
           type: 'CORNER_APPEARANCE',
           elapsed: 0,
           duration: 8.0,
+          startPos: pos,
+          triggeredPeak: false,
+          triggeredBlackout: false,
+          triggeredCharge: false,
+          initialBodyYaw: this.ai.yaw,
+        };
+        return true;
+      }
+
+      // Lethal corner ambush: waits around a blind corner, then charges straight into a full jumpscare once spotted
+      case 'CORNER_AMBUSH': {
+        const pos =
+          this.findBlindCornerAhead(player, 4.8, 12.2) ??
+          this.findPeekerSpot(player);
+        if (!pos) return false;
+        this.spawnScripted(pos, player.position, 'HEAD_TILT');
+        this.activeScare = {
+          type: 'CORNER_AMBUSH',
+          elapsed: 0,
+          duration: 7.5,
           startPos: pos,
           triggeredPeak: false,
           triggeredBlackout: false,
@@ -1230,8 +1250,7 @@ export class ScareDirector {
         break;
       }
 
-      case 'CORNER_APPEARANCE':
-      case 'CORNER_AMBUSH': {
+      case 'CORNER_APPEARANCE': {
         this.ai.yaw = Math.atan2(
           camera.position.x - this.ai.position.x,
           camera.position.z - this.ai.position.z
@@ -1245,6 +1264,40 @@ export class ScareDirector {
         } else if (scare.triggeredPeak && scare.elapsed > scare.duration - 0.55 && !scare.triggeredBlackout) {
           scare.triggeredBlackout = true;
           this.vanishUnderDarkness(360, 1.05);
+        }
+        break;
+      }
+
+      case 'CORNER_AMBUSH': {
+        if (!scare.triggeredPeak) {
+          this.ai.yaw = Math.atan2(
+            camera.position.x - this.ai.position.x,
+            camera.position.z - this.ai.position.z
+          );
+          this.ai.animator.setState('HEAD_TILT');
+          if ((hasLOS && playerLooking && distToPlayer < 10.0) || (hasLOS && distToPlayer < 5.5)) {
+            scare.triggeredPeak = true;
+            scare.elapsed = Math.min(scare.elapsed, scare.duration - 3.0);
+            this.audio.playPreJumpscareCue();
+            this.ai.animator.setState('STARE');
+          }
+        } else {
+          if (!scare.triggeredCharge) {
+            scare.triggeredCharge = true;
+            this.audio.playChargeRush();
+            flashlight.triggerEventFlicker(1.1, 0.8);
+          }
+          this.ai.animator.setState('CHASE');
+          if (hasLOS || distToPlayer < 6.5) {
+            const remaining = this.ai.chargeStepToward(player.position, 50, dt, 1.85);
+            if (remaining <= 1.92) {
+              directJumpscare = true;
+              scare.elapsed = scare.duration;
+            }
+          } else {
+            this.handoffToAIChase(player, flashlight, 'DIRECT_CHARGE');
+            return { flickerBoost: 0.75, directJumpscare: false };
+          }
         }
         break;
       }
@@ -1436,7 +1489,7 @@ export class ScareDirector {
           );
           this.ai.animator.setCustomPeekLean(sign * 0.46);
           this.ai.animator.setState('HEAD_TILT');
-          if ((playerLooking && hasLOS && scare.elapsed > 0.85) || scare.elapsed > 1.75 || distToPlayer < 4.5) {
+          if ((playerLooking && hasLOS && scare.elapsed > 0.45) || scare.elapsed > 1.35 || distToPlayer < 5.0) {
             scare.triggeredPeak = true;
             this.ai.animator.setCustomPeekLean(null);
             this.audio.playPreJumpscareCue();
@@ -1449,8 +1502,8 @@ export class ScareDirector {
             flashlight.triggerEventFlicker(1.0, 0.78);
           }
           this.ai.animator.setState('CHASE');
-          if (hasLOS || distToPlayer < 6.0) {
-            const remaining = this.ai.chargeStepToward(player.position, 46, dt, 1.85);
+          if (hasLOS || distToPlayer < 6.8) {
+            const remaining = this.ai.chargeStepToward(player.position, 50, dt, 1.85);
             if (remaining <= 1.92) {
               directJumpscare = true;
               scare.elapsed = scare.duration;

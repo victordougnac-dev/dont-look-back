@@ -120,36 +120,36 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
   },
   PEEKER_CORNER_CHARGE: {
     intent: 'Attack',
-    minLevel: 2,
-    allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 40,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 16,
     isLethalAttack: true,
     blockNearObjective: false,
-    baseWeight: 14,
+    baseWeight: 28,
   },
   PEEKER_FALSE_DISAPPEAR: {
     intent: 'Disappearance',
-    minLevel: 2,
+    minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 32,
+    cooldownSec: 26,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 17,
+    baseWeight: 18,
   },
   BEHIND_YOU: {
     intent: 'Disappearance',
     minLevel: 2,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 48,
+    cooldownSec: 45,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 14,
   },
   DISAPPEARING_FIGURE: {
     intent: 'Disappearance',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 30,
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
     baseWeight: 14,
@@ -158,7 +158,7 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
     intent: 'Disappearance',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 30,
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
     baseWeight: 10,
@@ -167,19 +167,19 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
     intent: 'UnsettlingMovement',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 28,
+    cooldownSec: 26,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 16,
+    baseWeight: 14,
   },
   CORNER_AMBUSH: {
-    intent: 'SuddenAppearance',
-    minLevel: 2,
-    allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 34,
-    isLethalAttack: false,
+    intent: 'Attack',
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 18,
+    isLethalAttack: true,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 26,
   },
   CORNER_CROUCH: {
     intent: 'UnsettlingMovement',
@@ -547,9 +547,12 @@ export class DynamicHorrorDirector {
     const last2 = this.memory.records[this.memory.records.length - 2]?.type ?? null;
     const longDrySpell = sinceSighting > 35;
     const chaseDrySpell = sinceChase > 32;
-    const allowAttacks =
+    const allowCornerAttacks =
+      sinceJumpscare >= 30 &&
+      !ctx.stress.isNearObjective;
+    const allowCorridorAttacks =
       ctx.levelId >= 2 &&
-      sinceJumpscare >= 165 &&
+      sinceJumpscare >= 85 &&
       !ctx.stress.isNearObjective &&
       ctx.stress.level !== 'Calm';
 
@@ -559,11 +562,15 @@ export class DynamicHorrorDirector {
       const rule = ENCOUNTER_RULES[type];
       if (!rule) continue;
 
+      const isCornerLethal = type === 'PEEKER_CORNER_CHARGE' || type === 'CORNER_AMBUSH';
+
       // Hard gates
       if (ctx.levelId > 0 && ctx.levelId < rule.minLevel) continue;
       if (type === last1 || ctx.perTypeCooldown.has(type)) continue;
       if (type === 'FALSE_SAFE_ROOM' && !ctx.player.inSafeRoom) continue;
-      if (rule.isLethalAttack && !allowAttacks) continue;
+      if (rule.isLethalAttack) {
+        if (isCornerLethal ? !allowCornerAttacks : !allowCorridorAttacks) continue;
+      }
       if (rule.blockNearObjective && ctx.stress.isNearObjective) continue;
 
       // Avoid repeating The Peeker or Behind You if in last 2 encounters
@@ -576,34 +583,39 @@ export class DynamicHorrorDirector {
 
       let w = rule.baseWeight;
 
-      // Stress-specific intelligence (all playstyles still get sightings, corner peeks & chases!)
+      // Stress-specific intelligence
       if (ctx.stress.level === 'Calm') {
-        if (rule.intent === 'Observation' || type === 'PEEKER_MISSING_OBSERVER') w *= 1.6;
+        if (rule.intent === 'Observation' || type === 'PEEKER_MISSING_OBSERVER') w *= 1.5;
         if (type === 'CHASE_INITIATION') w *= chaseDrySpell ? 1.8 : 1.1;
-        if (rule.isLethalAttack) w = 0;
+        if (isCornerLethal) w *= 0.85;
+        else if (rule.isLethalAttack) w = 0;
       } else if (ctx.stress.level === 'Alert') {
         if (
           type === 'THE_PEEKER' ||
           type === 'PEEKER_MISSING_OBSERVER' ||
           type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'CORNER_AMBUSH' ||
           type === 'THE_OBSERVER'
         ) {
-          w *= 1.55;
+          w *= 1.65;
         }
-        if (type === 'CHASE_INITIATION' || type === 'SUDDEN_CLOSE') w *= 1.45;
+        if (type === 'CHASE_INITIATION' || type === 'SUDDEN_CLOSE') w *= 1.35;
       } else if (ctx.stress.level === 'Nervous') {
         if (
-          type === 'CHASE_INITIATION' ||
-          type === 'SUDDEN_CLOSE' ||
+          type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'CORNER_AMBUSH' ||
           type === 'PEEKER_FALSE_DISAPPEAR' ||
-          type === 'PEEKER_CORNER_CHARGE'
+          type === 'CHASE_INITIATION' ||
+          type === 'SUDDEN_CLOSE'
         ) {
-          w *= 1.55;
+          w *= 1.7;
         }
-        if (type === 'THE_HEAD_TURN' || type === 'CORRIDOR_CHARGE') w *= 1.3;
+        if (type === 'THE_HEAD_TURN' || type === 'CORRIDOR_CHARGE') w *= 1.25;
         if (ctx.stress.postScareErratic && type === 'DISAPPEARING_FIGURE') w *= 1.2;
       } else if (ctx.stress.level === 'Panicked') {
         if (
+          type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'CORNER_AMBUSH' ||
           type === 'CHASE_INITIATION' ||
           type === 'SUDDEN_CLOSE' ||
           type === 'CORNER_APPEARANCE' ||
@@ -611,26 +623,32 @@ export class DynamicHorrorDirector {
         ) {
           w *= 1.55;
         }
-        if (rule.isLethalAttack) w *= 0.75;
+        if (rule.isLethalAttack && !isCornerLethal) w *= 0.75;
       }
 
-      // Context & balancing adjustments (~1-2 lethal encounters target across a full run)
-      if (rule.isLethalAttack) {
+      if (rule.isLethalAttack && !isCornerLethal) {
         if (this.memory.metrics.lethalJumpscares === 0 && ctx.levelId >= 3) {
           w *= 1.4;
         } else if (this.memory.metrics.lethalJumpscares >= 2) {
-          w *= 0.35;
+          w *= 0.4;
         }
       }
 
       if (chaseDrySpell && type === 'CHASE_INITIATION') {
-        w *= 2.2;
+        w *= 2.1;
       }
       if (longDrySpell && rule.intent === 'Observation') {
-        w *= 1.75;
+        w *= 1.7;
       }
-      if (ctx.isDark && (type === 'CORNER_APPEARANCE' || type === 'SUDDEN_CLOSE' || type === 'PEEKER_FALSE_DISAPPEAR')) {
-        w *= 1.4;
+      if (
+        ctx.isDark &&
+        (type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'CORNER_AMBUSH' ||
+          type === 'CORNER_APPEARANCE' ||
+          type === 'SUDDEN_CLOSE' ||
+          type === 'PEEKER_FALSE_DISAPPEAR')
+      ) {
+        w *= 1.45;
       }
       if ((ctx.player.behaviorSignals?.lookBehinds ?? 0) >= 1.5 && type === 'BEHIND_YOU') {
         w *= 1.5;
