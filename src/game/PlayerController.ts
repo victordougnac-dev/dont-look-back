@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { BuiltLevel } from '../world/LevelBuilder';
+import { KeybindAction, KeybindMap } from '../types';
+import { DEFAULT_KEYBINDS } from './SaveSystem';
 
 export class PlayerController {
   readonly position = new THREE.Vector3();
   yaw = 0;
   pitch = 0;
   stamina = 100;
-  health = 3;
+  health = 1;
   isMoving = false;
   isSprinting = false;
   isCrouching = false;
@@ -21,8 +23,10 @@ export class PlayerController {
   private lockedHeight = 1.62;
   private radius = 0.42;
 
+  private keybinds: KeybindMap = { ...DEFAULT_KEYBINDS };
+  private mouseSensitivity = 1.0;
+
   private onInteract?: () => void;
-  private onToggleFlashlight?: () => void;
   private onCycleFlashlightRange?: (dir: 1 | -1) => void;
   private onUseBattery?: () => void;
   private onFootstep?: (sprinting: boolean, crouching: boolean) => void;
@@ -36,22 +40,28 @@ export class PlayerController {
     canvas: HTMLCanvasElement,
     callbacks: {
       onInteract?: () => void;
-      onToggleFlashlight?: () => void;
       onCycleFlashlightRange?: (dir: 1 | -1) => void;
       onUseBattery?: () => void;
       onFootstep?: (sprinting: boolean, crouching: boolean) => void;
       onPause?: () => void;
       disablePointerLock?: boolean;
+      keybinds?: KeybindMap;
+      mouseSensitivity?: number;
     }
   ) {
     this.canvas = canvas;
     this.disablePointerLock = Boolean(callbacks.disablePointerLock);
     this.onInteract = callbacks.onInteract;
-    this.onToggleFlashlight = callbacks.onToggleFlashlight;
     this.onCycleFlashlightRange = callbacks.onCycleFlashlightRange;
     this.onUseBattery = callbacks.onUseBattery;
     this.onFootstep = callbacks.onFootstep;
     this.onPause = callbacks.onPause;
+    if (callbacks.keybinds) {
+      this.keybinds = { ...callbacks.keybinds };
+    }
+    if (typeof callbacks.mouseSensitivity === 'number') {
+      this.mouseSensitivity = THREE.MathUtils.clamp(callbacks.mouseSensitivity, 0.35, 2.4);
+    }
 
     window.addEventListener('keydown', this.handleKeyDown);
     window.addEventListener('keyup', this.handleKeyUp);
@@ -60,6 +70,22 @@ export class PlayerController {
     window.addEventListener('pointerup', this.handlePointerUp);
     window.addEventListener('pointermove', this.handlePointerMove);
     canvas.addEventListener('wheel', this.handleWheel, { passive: true });
+  }
+
+  setKeybinds(next: KeybindMap): void {
+    this.keybinds = { ...next };
+    this.keys.clear();
+  }
+
+  setMouseSensitivity(sens: number): void {
+    this.mouseSensitivity = THREE.MathUtils.clamp(sens, 0.35, 2.4);
+  }
+
+  private isCodeBoundToAny(code: string, exclude?: KeybindAction): boolean {
+    for (const [action, bound] of Object.entries(this.keybinds) as [KeybindAction, string][]) {
+      if (action !== exclude && bound === code) return true;
+    }
+    return false;
   }
 
   setEnabled(enabled: boolean): void {
@@ -84,7 +110,7 @@ export class PlayerController {
     this.yaw = yaw;
     this.pitch = 0;
     this.stamina = 100;
-    this.health = 3;
+    this.health = 1;
     this.noiseLevel = 0;
   }
 
@@ -112,15 +138,21 @@ export class PlayerController {
     }
     this.keys.add(code);
 
-    if (code === 'KeyE' && !e.repeat) {
+    if (code === this.keybinds.interact && !e.repeat) {
       this.onInteract?.();
-    } else if (code === 'KeyF' && !e.repeat) {
-      this.onToggleFlashlight?.();
-    } else if (code === 'KeyR' && !e.repeat) {
+    } else if (code === 'KeyR' && !this.isCodeBoundToAny('KeyR') && !e.repeat) {
       this.onCycleFlashlightRange?.(1);
-    } else if ((code === 'KeyB' || code === 'Digit3') && !e.repeat) {
+    } else if (
+      ((code === 'KeyB' && !this.isCodeBoundToAny('KeyB')) ||
+        (code === 'Digit3' && !this.isCodeBoundToAny('Digit3'))) &&
+      !e.repeat
+    ) {
       this.onUseBattery?.();
-    } else if ((code === 'Escape' || code === 'KeyP') && !e.repeat) {
+    } else if (
+      (code === this.keybinds.pause ||
+        (code === 'Escape' && !this.isCodeBoundToAny('Escape', 'pause'))) &&
+      !e.repeat
+    ) {
       this.onPause?.();
     }
   };
@@ -178,7 +210,7 @@ export class PlayerController {
     if (!this.enabled) return;
     let dx = 0;
     let dy = 0;
-    let sens = 0.0024;
+    let sens = 0.0024 * this.mouseSensitivity;
     if (document.pointerLockElement === this.canvas) {
       dx = e.movementX;
       dy = e.movementY;
@@ -187,7 +219,7 @@ export class PlayerController {
       dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
-      sens = 0.0044;
+      sens = 0.0044 * this.mouseSensitivity;
     } else {
       return;
     }
@@ -206,21 +238,44 @@ export class PlayerController {
   update(dt: number, camera: THREE.PerspectiveCamera, level: BuiltLevel): void {
     if (!this.enabled) return;
 
-    // Arrow key look support too for accessibility / trackpads
-    if (this.keys.has('KeyQ')) this.yaw += 1.9 * dt;
-    if (this.keys.has('KeyZ')) this.yaw -= 1.9 * dt;
+    // Keyboard turn accessibility fallback if Q/Z aren't mapped elsewhere
+    if (this.keys.has('KeyQ') && !this.isCodeBoundToAny('KeyQ')) this.yaw += 1.9 * dt;
+    if (this.keys.has('KeyZ') && !this.isCodeBoundToAny('KeyZ')) this.yaw -= 1.9 * dt;
 
     let moveForward = 0;
     let moveRight = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) moveForward += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) moveForward -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) moveRight += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) moveRight -= 1;
+    if (
+      this.keys.has(this.keybinds.moveForward) ||
+      (this.keys.has('ArrowUp') && !this.isCodeBoundToAny('ArrowUp', 'moveForward'))
+    ) {
+      moveForward += 1;
+    }
+    if (
+      this.keys.has(this.keybinds.moveBackward) ||
+      (this.keys.has('ArrowDown') && !this.isCodeBoundToAny('ArrowDown', 'moveBackward'))
+    ) {
+      moveForward -= 1;
+    }
+    if (
+      this.keys.has(this.keybinds.moveRight) ||
+      (this.keys.has('ArrowRight') && !this.isCodeBoundToAny('ArrowRight', 'moveRight'))
+    ) {
+      moveRight += 1;
+    }
+    if (
+      this.keys.has(this.keybinds.moveLeft) ||
+      (this.keys.has('ArrowLeft') && !this.isCodeBoundToAny('ArrowLeft', 'moveLeft'))
+    ) {
+      moveRight -= 1;
+    }
 
     this.isMoving = moveForward !== 0 || moveRight !== 0;
-    this.isCrouching = this.keys.has('KeyC') || this.keys.has('ControlLeft');
+    this.isCrouching = this.keys.has(this.keybinds.crouch);
     const wantsSprint =
-      (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) &&
+      (this.keys.has(this.keybinds.sprint) ||
+        (this.keybinds.sprint === 'ShiftLeft' &&
+          this.keys.has('ShiftRight') &&
+          !this.isCodeBoundToAny('ShiftRight'))) &&
       this.isMoving &&
       !this.isCrouching;
 

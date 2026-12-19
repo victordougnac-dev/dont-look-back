@@ -1,4 +1,6 @@
-import { HorrorPacingState, PlayerSnapshot } from '../types';
+import { HorrorPacingState, PlayerSnapshot, RadarSize } from '../types';
+import { BuiltLevel } from '../world/LevelBuilder';
+import { RadarDisplay } from './RadarDisplay';
 
 export class HUD {
   private root: HTMLElement;
@@ -15,12 +17,27 @@ export class HUD {
   private scareFlashEl!: HTMLElement;
   private blackoutEl: HTMLElement | null = null;
   private lightFlashEl: HTMLElement | null = null;
+  private radar: RadarDisplay | null = null;
+  private pendingLevel: BuiltLevel | null = null;
+  private radarEnabled = true;
+  private radarSize: RadarSize = 'medium';
 
   private subtitleTimeout = 0;
   private isTestMode = false;
 
   constructor(root: HTMLElement) {
     this.root = root;
+  }
+
+  setRadarConfig(enabled: boolean, size: RadarSize): void {
+    this.radarEnabled = enabled;
+    this.radarSize = size;
+    this.radar?.setConfig(enabled, size);
+  }
+
+  setRadarLevel(level: BuiltLevel): void {
+    this.pendingLevel = level;
+    this.radar?.setLevel(level);
   }
 
   mountInGame(levelName: string, isTestMode = false): void {
@@ -35,6 +52,8 @@ export class HUD {
         <div class="hud-objective" id="hud-objective">Junctions: 0 / 3</div>
         ${isTestMode ? '<div class="hud-pacing-tag" id="hud-pacing">EXPLORATION</div>' : ''}
       </div>
+
+      <div class="hud-radar" id="hud-radar"></div>
 
       <div class="${isTestMode ? 'panel hud-bottom-left' : 'hud-minimal-bottom'}">
         <div class="bar-row">
@@ -61,9 +80,9 @@ export class HUD {
       ${
         isTestMode
           ? `<div class="panel hud-controls">
-        WASD Move • Click/Drag Look<br/>
-        Shift Sprint • C Crouch • E Interact<br/>
-        F Flashlight • R Range • B Use Battery • Esc Pause
+        Move • Click/Drag Look<br/>
+        Sprint • Crouch • Interact<br/>
+        R Beam Range • B Battery • Pause
       </div>`
           : ''
       }
@@ -87,6 +106,16 @@ export class HUD {
     this.scareFlashEl = this.root.querySelector('#scare-flash')!;
     this.blackoutEl = this.root.querySelector('#hud-blackout');
     this.lightFlashEl = this.root.querySelector('#hud-lightflash');
+
+    const radarEl = this.root.querySelector('#hud-radar') as HTMLElement | null;
+    if (radarEl) {
+      this.radar = new RadarDisplay(radarEl);
+      this.radar.setConfig(this.radarEnabled, this.radarSize);
+      this.radar.setTestModeOffset(isTestMode);
+      if (this.pendingLevel) {
+        this.radar.setLevel(this.pendingLevel);
+      }
+    }
   }
 
   update(
@@ -116,7 +145,7 @@ export class HUD {
     const pct = Math.round(snap.battery);
     this.batteryBar.style.width = `${pct}%`;
     this.batteryBar.classList.toggle('low', pct < 20);
-    this.rangeText.textContent = snap.flashlightOn ? rangeLabel : 'OFF';
+    this.rangeText.textContent = pct <= 0 ? 'RESERVE BEAM' : rangeLabel;
     this.batteryText.textContent = `${pct}% • ${snap.spareBatteries} SPARE`;
 
     this.staminaBar.style.width = `${Math.round(snap.stamina)}%`;
@@ -133,11 +162,11 @@ export class HUD {
       }
     }
 
-    let pips = '<span>CONDITION</span>';
-    for (let i = 0; i < 3; i++) {
-      pips += `<span class="health-pip ${i < snap.health ? '' : 'lost'}"></span>`;
-    }
-    this.healthEl.innerHTML = pips;
+    this.healthEl.innerHTML = `<span>LIFE</span><span class="health-pip ${
+      snap.health > 0 ? '' : 'lost'
+    }"></span><span class="life-status">${snap.health > 0 ? '1 / 1' : '0 / 1'}</span>`;
+
+    this.radar?.update(snap.position.x, snap.position.z, snap.yaw);
 
     if (promptText) {
       this.promptEl.style.display = 'block';

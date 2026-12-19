@@ -804,3 +804,167 @@ body {
 .hud-lightflash.active {
   opacity: 1;
 }
+
+/* Permanent atmospheric navigation radar (never reveals monster) */
+.hud-radar {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px 8px;
+  background: rgba(6, 9, 7, 0.78);
+  border: 1px solid rgba(130, 165, 130, 0.24);
+  border-radius: 6px;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  backdrop-filter: blur(2px);
+}
+
+.hud-radar.test-offset {
+  top: 16px;
+  right: 345px;
+}
+
+.radar-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: rgba(168, 198, 165, 0.75);
+}
+
+.radar-north {
+  color: rgba(218, 224, 175, 0.85);
+  font-weight: 700;
+}
+
+.radar-frame {
+  border: 1px solid rgba(130, 165, 130, 0.28);
+  border-radius: 4px;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.radar-canvas {
+  display: block;
+}
+
+.radar-legend {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: rgba(155, 175, 152, 0.7);
+}
+
+.radar-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.radar-legend .dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.radar-legend .dot.obj {
+  background: #f0cc5c;
+}
+.radar-legend .dot.door {
+  background: #e6a84c;
+  border-radius: 1px;
+}
+.radar-legend .dot.safe {
+  background: #74daac;
+  border-radius: 1px;
+}
+.radar-legend .dot.exit {
+  background: #5ee68a;
+  border-radius: 1px;
+}
+
+.life-status {
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #cfe0c2;
+}
+
+/* Settings Keybind Table & Conflict Banner */
+.settings-scroll {
+  max-height: 62vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.keybind-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 10px;
+}
+
+.keybind-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: rgba(14, 18, 15, 0.75);
+  border: 1px solid rgba(135, 155, 130, 0.22);
+  border-radius: 4px;
+  font-size: 11px;
+  color: #cad4c4;
+}
+
+.keybind-btn {
+  min-width: 78px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  border: 1px solid rgba(162, 198, 132, 0.35);
+  background: rgba(24, 34, 24, 0.9);
+  color: #dfeccb;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.keybind-btn.listening {
+  border-color: #e8c75a;
+  background: rgba(88, 70, 22, 0.85);
+  color: #fff2b2;
+}
+
+.keybind-btn.conflict {
+  border-color: #d95b5b;
+  color: #ffb4b4;
+}
+
+.keybind-conflict-box {
+  padding: 8px 10px;
+  background: rgba(78, 20, 20, 0.65);
+  border: 1px solid rgba(220, 88, 88, 0.55);
+  border-radius: 4px;
+  font-size: 11px;
+  color: #ffd7d7;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.keybind-conflict-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+

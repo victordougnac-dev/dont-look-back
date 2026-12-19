@@ -32,8 +32,11 @@ export type ScareEventType =
   | 'CORNER_APPEARANCE'
   | 'DISTANT_SILHOUETTE'
   | 'QUICK_CROSSING'
+  | 'UNEXPECTED_CROSSING'
   | 'THE_PEEKER'
   | 'DISTANT_OBSERVATION'
+  | 'THE_OBSERVER'
+  | 'THE_HEAD_NOD'
   | 'BEHIND_YOU'
   | 'THE_FLICKER'
   | 'FALSE_SAFE_ROOM'
@@ -154,6 +157,20 @@ export interface PlayerSnapshot {
   inSafeRoom: boolean;
 }
 
+export type KeybindAction =
+  | 'moveForward'
+  | 'moveBackward'
+  | 'moveLeft'
+  | 'moveRight'
+  | 'sprint'
+  | 'crouch'
+  | 'interact'
+  | 'pause';
+
+export type KeybindMap = Record<KeybindAction, string>;
+
+export type RadarSize = 'small' | 'medium' | 'large';
+
 export interface GameSaveData {
   highestUnlockedLevel: number;
   currentSector: number;
@@ -164,5 +181,10 @@ export interface GameSaveData {
   sfxVolume: number;
   introSeen: boolean;
   hasStartedGame: boolean;
+  quality: 'low' | 'medium' | 'high';
+  mouseSensitivity: number;
+  radarEnabled: boolean;
+  radarSize: RadarSize;
+  keybinds: KeybindMap;
 }
 

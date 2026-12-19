@@ -17,7 +17,7 @@ const RANGE_PRESETS: Record<FlashlightRangeMode, RangePreset> = {
     angle: Math.PI / 3.8,
     penumbra: 0.65,
     intensity: 28,
-    drainPerSec: 0.55,
+    drainPerSec: 0.275,
   },
   BALANCED: {
     label: 'BALANCED',
@@ -25,7 +25,7 @@ const RANGE_PRESETS: Record<FlashlightRangeMode, RangePreset> = {
     angle: Math.PI / 5.4,
     penumbra: 0.52,
     intensity: 46,
-    drainPerSec: 0.9,
+    drainPerSec: 0.45,
   },
   LONG: {
     label: 'FOCUSED / FAR',
@@ -33,7 +33,7 @@ const RANGE_PRESETS: Record<FlashlightRangeMode, RangePreset> = {
     angle: Math.PI / 8.2,
     penumbra: 0.4,
     intensity: 74,
-    drainPerSec: 1.45,
+    drainPerSec: 0.725,
   },
 };
 
@@ -83,15 +83,11 @@ export class FlashlightSystem {
   }
 
   toggle(): boolean {
-    if (!this.isOn && this.battery <= 0.1) {
-      if (this.spareBatteries > 0) {
-        this.useSpareBattery();
-        this.isOn = true;
-      } else {
-        return false;
-      }
-    } else {
-      this.isOn = !this.isOn;
+    // Flashlight stays permanently active during gameplay; pressing or calling toggle
+    // only tops up a spare battery if depleted.
+    this.isOn = true;
+    if (this.battery <= 15 && this.spareBatteries > 0) {
+      this.useSpareBattery();
     }
     return true;
   }
@@ -108,7 +104,7 @@ export class FlashlightSystem {
   }
 
   getEffectiveDistance(): number {
-    if (!this.isOn || this.battery <= 0.1) return 3.8;
+    if (this.battery <= 0.1) return 7.5;
     return RANGE_PRESETS[this.rangeMode].distance;
   }
 
@@ -134,14 +130,13 @@ export class FlashlightSystem {
 
   update(dt: number, camera: THREE.PerspectiveCamera): void {
     this.flickerClock += dt;
+    this.isOn = true;
     const preset = RANGE_PRESETS[this.rangeMode];
 
-    // Battery drain
-    if (this.isOn) {
-      this.battery = Math.max(0, this.battery - preset.drainPerSec * dt);
-      if (this.battery <= 0) {
-        this.isOn = false;
-      }
+    // Battery drain at half rate; if empty, consume spare or drop to dim emergency reserve beam
+    this.battery = Math.max(0, this.battery - preset.drainPerSec * dt);
+    if (this.battery <= 0 && this.spareBatteries > 0) {
+      this.useSpareBattery();
     }
 
     // Update position & slight natural hand-lag aim
@@ -156,25 +151,21 @@ export class FlashlightSystem {
     this.closeNavLight.position.copy(camera.position);
 
     // Apply range preset smoothly
-    this.spotLight.distance = THREE.MathUtils.lerp(this.spotLight.distance, preset.distance, 0.25);
+    const targetDistance = this.battery <= 0.1 ? Math.min(12.5, preset.distance * 0.6) : preset.distance;
+    this.spotLight.distance = THREE.MathUtils.lerp(this.spotLight.distance, targetDistance, 0.25);
     this.spotLight.angle = THREE.MathUtils.lerp(this.spotLight.angle, preset.angle, 0.25);
     this.spotLight.penumbra = THREE.MathUtils.lerp(this.spotLight.penumbra, preset.penumbra, 0.25);
 
-    if (!this.isOn) {
-      this.spotLight.intensity = 0;
-      return;
-    }
-
-    let flickerFactor = 1.0;
+    let flickerFactor = this.battery <= 0.1 ? 0.34 : 1.0;
 
     // Low battery sputter
     if (this.battery < 18) {
       const lowRatio = this.battery / 18;
       const sputter = Math.sin(this.flickerClock * 31) * Math.cos(this.flickerClock * 13.5);
       if (sputter > 0.45 + lowRatio * 0.4) {
-        flickerFactor *= 0.15;
+        flickerFactor *= 0.28;
       } else {
-        flickerFactor *= 0.65 + lowRatio * 0.35;
+        flickerFactor *= 0.68 + lowRatio * 0.32;
       }
     }
 

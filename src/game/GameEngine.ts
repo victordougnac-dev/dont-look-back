@@ -5,7 +5,9 @@ import {
   GameSaveData,
   GraphicsQuality,
   HorrorPacingState,
+  KeybindAction,
   PlayerSnapshot,
+  RadarSize,
   ScareEventType,
 } from '../types';
 import { LEVELS, TEST_ROOM } from '../world/LevelData';
@@ -18,7 +20,7 @@ import { EntityShowcase } from '../entity/EntityShowcase';
 import { GreenEntityAI } from '../entity/GreenEntityAI';
 import { GreenEntityModel } from '../entity/GreenEntityModel';
 import { ScareDirector } from '../systems/ScareDirector';
-import { SaveSystem } from './SaveSystem';
+import { SaveSystem, formatKeyCode } from './SaveSystem';
 import { IntroSequence } from './IntroSequence';
 
 export interface ActiveDirectorHooks {
@@ -87,6 +89,15 @@ export class GameEngine {
   private wakeTimer = 0;
   private wakeCurtain: HTMLDivElement | null = null;
 
+  // Keybind capture UI state (active only in Settings)
+  private listeningKeyAction: KeybindAction | null = null;
+  private pendingConflict: {
+    action: KeybindAction;
+    newCode: string;
+    conflictingAction: KeybindAction;
+  } | null = null;
+  private keybindCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
+
   // Full-screen jumpscare state
   private jumpscareTimer = 0;
   private jumpscareDuration = 1.15;
@@ -120,6 +131,7 @@ export class GameEngine {
     this.directorFactory = directorFactory ?? null;
     this.allowTestModeButton = Boolean(options?.allowTestModeButton);
     this.saveData = SaveSystem.load();
+    this.quality = this.saveData.quality;
     this.selectedLevel = Math.min(5, this.saveData.highestUnlockedLevel);
 
     this.scene = new THREE.Scene();
@@ -144,11 +156,13 @@ export class GameEngine {
       this.saveData.sfxVolume
     );
     this.hud = new HUD(uiRoot);
+    this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
 
     this.player = new PlayerController(canvas, {
       disablePointerLock: options?.disablePointerLock,
+      keybinds: this.saveData.keybinds,
+      mouseSensitivity: this.saveData.mouseSensitivity,
       onInteract: () => this.handleInteract(),
-      onToggleFlashlight: () => this.handleToggleFlashlight(),
       onCycleFlashlightRange: (dir) => this.handleCycleRange(dir),
       onUseBattery: () => this.handleUseBattery(),
       onFootstep: (sprinting, crouching) => this.audio.playFootstep(sprinting, crouching),
@@ -234,6 +248,14 @@ export class GameEngine {
   }
 
   showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'credits' = 'main'): void {
+    if (this.keybindCaptureHandler) {
+      window.removeEventListener('keydown', this.keybindCaptureHandler, true);
+      this.keybindCaptureHandler = null;
+    }
+    if (tab !== 'settings') {
+      this.listeningKeyAction = null;
+      this.pendingConflict = null;
+    }
     this.cleanupLevel();
     this.mode = 'menu';
     this.isTestModeSession = false;
@@ -328,30 +350,118 @@ export class GameEngine {
         </div>
       `;
     } else if (tab === 'settings') {
+      const actionLabels: [KeybindAction, string][] = [
+        ['moveForward', 'Move Forward'],
+        ['moveBackward', 'Move Backward'],
+        ['moveLeft', 'Move Left'],
+        ['moveRight', 'Move Right'],
+        ['sprint', 'Sprint'],
+        ['crouch', 'Crouch'],
+        ['interact', 'Interact'],
+        ['pause', 'Pause'],
+      ];
+      const conflictHtml = this.pendingConflict
+        ? (() => {
+            const targetLabel =
+              actionLabels.find(([k]) => k === this.pendingConflict!.action)?.[1] ??
+              this.pendingConflict!.action;
+            const otherLabel =
+              actionLabels.find(([k]) => k === this.pendingConflict!.conflictingAction)?.[1] ??
+              this.pendingConflict!.conflictingAction;
+            return `
+              <div class="keybind-conflict-box" id="keybind-conflict-box">
+                <div><strong>KEY CONFLICT:</strong> <code>${formatKeyCode(
+                  this.pendingConflict!.newCode
+                )}</code> is already assigned to <strong>${otherLabel}</strong>. Resolve for <strong>${targetLabel}</strong>:</div>
+                <div class="keybind-conflict-actions">
+                  <button class="btn" id="conflict-swap-btn" style="font-size:10px; padding:4px 8px;">SWAP KEYS</button>
+                  <button class="btn" id="conflict-overwrite-btn" style="font-size:10px; padding:4px 8px;">UNBIND OTHER</button>
+                  <button class="btn" id="conflict-cancel-btn" style="font-size:10px; padding:4px 8px;">CANCEL</button>
+                </div>
+              </div>
+            `;
+          })()
+        : '';
+
       bodyHtml = `
         <div class="horror-subcard">
-          <div class="menu-section-label">GRAPHICS QUALITY</div>
-          <div class="menu-row" id="quality-buttons">
-            ${(['low', 'medium', 'high'] as GraphicsQuality[])
-              .map(
-                (q) =>
-                  `<button class="btn ${
-                    q === this.quality ? 'active' : ''
-                  }" data-quality="${q}">${q.toUpperCase()}</button>`
-              )
-              .join('')}
-          </div>
-          <div class="menu-section-label">AUDIO</div>
-          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; font-size:11px; color:#aab4a4;">
-            <label>Master <input id="vol-master" type="range" min="0" max="100" value="${Math.round(this.saveData.masterVolume * 100)}" style="width:100%"/></label>
-            <label>Music <input id="vol-music" type="range" min="0" max="100" value="${Math.round(this.saveData.musicVolume * 100)}" style="width:100%"/></label>
-            <label>SFX <input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(this.saveData.sfxVolume * 100)}" style="width:100%"/></label>
-          </div>
-          <div style="display:flex; justify-content:space-between; align-items:center;">
-            <button class="btn" id="toggle-mute-btn" style="font-size:11px;">${
-              this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON'
-            }</button>
-            <span style="font-size:10px; color:rgba(170,178,164,0.65);">WASD • Shift Run • C Crouch • F Light • R Focus • E Interact</span>
+          <div class="settings-scroll">
+            <div class="menu-section-label">GRAPHICS QUALITY (CHROMEBOOK READY)</div>
+            <div class="menu-row" id="quality-buttons">
+              ${(['low', 'medium', 'high'] as GraphicsQuality[])
+                .map(
+                  (q) =>
+                    `<button class="btn ${
+                      q === this.quality ? 'active' : ''
+                    }" data-quality="${q}">${q.toUpperCase()}</button>`
+                )
+                .join('')}
+            </div>
+
+            <div class="menu-section-label">NAVIGATION RADAR</div>
+            <div class="menu-row" style="align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <button class="btn ${this.saveData.radarEnabled ? 'active' : ''}" id="radar-toggle-btn" style="font-size:11px;">
+                RADAR: ${this.saveData.radarEnabled ? 'ON' : 'OFF'}
+              </button>
+              <div style="display:flex; gap:6px;">
+                ${(['small', 'medium', 'large'] as RadarSize[])
+                  .map(
+                    (sz) =>
+                      `<button class="btn ${
+                        sz === this.saveData.radarSize ? 'active' : ''
+                      }" data-radar-size="${sz}" style="font-size:11px;">${sz.toUpperCase()}</button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="menu-section-label">MOUSE SENSITIVITY</div>
+            <div style="display:flex; align-items:center; gap:10px; font-size:11px; color:#aab4a4;">
+              <input id="mouse-sens" type="range" min="35" max="240" value="${Math.round(
+                this.saveData.mouseSensitivity * 100
+              )}" style="flex:1;"/>
+              <span id="mouse-sens-val" style="min-width:44px; text-align:right; color:#dbe6cd;">${this.saveData.mouseSensitivity.toFixed(
+                2
+              )}x</span>
+            </div>
+
+            <div class="menu-section-label">AUDIO</div>
+            <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; font-size:11px; color:#aab4a4;">
+              <label>Master <input id="vol-master" type="range" min="0" max="100" value="${Math.round(this.saveData.masterVolume * 100)}" style="width:100%"/></label>
+              <label>Music <input id="vol-music" type="range" min="0" max="100" value="${Math.round(this.saveData.musicVolume * 100)}" style="width:100%"/></label>
+              <label>SFX <input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(this.saveData.sfxVolume * 100)}" style="width:100%"/></label>
+            </div>
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <button class="btn" id="toggle-mute-btn" style="font-size:11px;">${
+                this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON'
+              }</button>
+              <span style="font-size:10px; color:rgba(170,178,164,0.72);">Flashlight: Always On (R Range • B Spare)</span>
+            </div>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:2px;">
+              <div class="menu-section-label" style="margin:0;">CONTROLS / KEYBINDS</div>
+              <button class="btn" id="restore-keybinds-btn" style="font-size:10px; padding:4px 8px;">RESTORE DEFAULTS</button>
+            </div>
+            <div class="keybind-grid" id="keybind-grid">
+              ${actionLabels
+                .map(([action, label]) => {
+                  const isListening = this.listeningKeyAction === action;
+                  const code = this.saveData.keybinds[action];
+                  const isUnbound = !code;
+                  return `
+                    <div class="keybind-row">
+                      <span>${label}</span>
+                      <button class="keybind-btn ${isListening ? 'listening' : ''} ${
+                    isUnbound ? 'conflict' : ''
+                  }" data-keybind-action="${action}">
+                        ${isListening ? 'PRESS KEY...' : formatKeyCode(code)}
+                      </button>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+            ${conflictHtml}
           </div>
           <button class="horror-btn" id="menu-back"><span>BACK</span></button>
         </div>
@@ -438,11 +548,44 @@ export class GameEngine {
 
     this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.applyQuality(btn.dataset.quality as GraphicsQuality);
+        const q = btn.dataset.quality as GraphicsQuality;
+        this.applyQuality(q);
+        this.saveData = { ...this.saveData, quality: q };
+        SaveSystem.save(this.saveData);
         this.uiRoot
           .querySelectorAll('[data-quality]')
           .forEach((b) => b.classList.toggle('active', b === btn));
       });
+    });
+
+    this.uiRoot.querySelector('#radar-toggle-btn')?.addEventListener('click', () => {
+      const next = !this.saveData.radarEnabled;
+      this.saveData = { ...this.saveData, radarEnabled: next };
+      SaveSystem.save(this.saveData);
+      this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-radar-size]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sz = btn.dataset.radarSize as RadarSize;
+        this.saveData = { ...this.saveData, radarSize: sz };
+        SaveSystem.save(this.saveData);
+        this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
+        this.uiRoot
+          .querySelectorAll('[data-radar-size]')
+          .forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    const sensInput = this.uiRoot.querySelector('#mouse-sens') as HTMLInputElement | null;
+    const sensValEl = this.uiRoot.querySelector('#mouse-sens-val');
+    sensInput?.addEventListener('input', () => {
+      const val = Math.max(0.35, Math.min(2.4, Number(sensInput.value) / 100));
+      this.saveData = { ...this.saveData, mouseSensitivity: val };
+      SaveSystem.save(this.saveData);
+      this.player.setMouseSensitivity(val);
+      if (sensValEl) sensValEl.textContent = `${val.toFixed(2)}x`;
     });
 
     const updateVol = () => {
@@ -463,6 +606,96 @@ export class GameEngine {
       this.audio.setMuted(!this.audio.muted);
       if (muteBtn) muteBtn.textContent = this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
     });
+
+    this.uiRoot.querySelector('#restore-keybinds-btn')?.addEventListener('click', () => {
+      this.listeningKeyAction = null;
+      this.pendingConflict = null;
+      this.saveData = SaveSystem.resetKeybinds(this.saveData);
+      this.player.setKeybinds(this.saveData.keybinds);
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-keybind-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.listeningKeyAction = btn.dataset.keybindAction as KeybindAction;
+        this.pendingConflict = null;
+        this.showMainMenu('settings');
+      });
+    });
+
+    this.uiRoot.querySelector('#conflict-swap-btn')?.addEventListener('click', () => {
+      if (!this.pendingConflict) return;
+      const { action, newCode, conflictingAction } = this.pendingConflict;
+      const prevCode = this.saveData.keybinds[action];
+      const nextMap = {
+        ...this.saveData.keybinds,
+        [action]: newCode,
+        [conflictingAction]: prevCode,
+      };
+      this.pendingConflict = null;
+      this.saveData = { ...this.saveData, keybinds: nextMap };
+      SaveSystem.save(this.saveData);
+      this.player.setKeybinds(this.saveData.keybinds);
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelector('#conflict-overwrite-btn')?.addEventListener('click', () => {
+      if (!this.pendingConflict) return;
+      const { action, newCode, conflictingAction } = this.pendingConflict;
+      const nextMap = {
+        ...this.saveData.keybinds,
+        [action]: newCode,
+        [conflictingAction]: '',
+      };
+      this.pendingConflict = null;
+      this.saveData = { ...this.saveData, keybinds: nextMap };
+      SaveSystem.save(this.saveData);
+      this.player.setKeybinds(this.saveData.keybinds);
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelector('#conflict-cancel-btn')?.addEventListener('click', () => {
+      this.pendingConflict = null;
+      this.showMainMenu('settings');
+    });
+
+    if (tab === 'settings' && this.listeningKeyAction) {
+      this.keybindCaptureHandler = (e: KeyboardEvent) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const code = e.code;
+        const targetAction = this.listeningKeyAction;
+        if (!targetAction) return;
+
+        if (code === 'Escape' && targetAction !== 'pause') {
+          this.listeningKeyAction = null;
+          this.showMainMenu('settings');
+          return;
+        }
+
+        const existingConflict = (
+          Object.entries(this.saveData.keybinds) as [KeybindAction, string][]
+        ).find(([act, boundCode]) => act !== targetAction && boundCode === code);
+
+        this.listeningKeyAction = null;
+        if (existingConflict) {
+          this.pendingConflict = {
+            action: targetAction,
+            newCode: code,
+            conflictingAction: existingConflict[0],
+          };
+          this.showMainMenu('settings');
+          return;
+        }
+
+        const nextMap = { ...this.saveData.keybinds, [targetAction]: code };
+        this.saveData = { ...this.saveData, keybinds: nextMap };
+        SaveSystem.save(this.saveData);
+        this.player.setKeybinds(this.saveData.keybinds);
+        this.showMainMenu('settings');
+      };
+      window.addEventListener('keydown', this.keybindCaptureHandler, true);
+    }
   }
 
   private openShowcase(): void {
@@ -516,6 +749,8 @@ export class GameEngine {
     }
 
     const testSession = this.isTestModeSession || levelId === 0;
+    this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
+    this.hud.setRadarLevel(this.currentLevel);
     this.hud.mountInGame(def.name, testSession);
     if (testSession) {
       this.mountTestControlsBar();
@@ -570,10 +805,12 @@ export class GameEngine {
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
           <button class="btn" data-tm-scare="CORRIDOR_CHARGE" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc A: Charge</button>
           <button class="btn" data-tm-scare="DISAPPEARING_FIGURE" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc B: Blackout</button>
-          <button class="btn" data-tm-scare="THE_HEAD_TURN" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc C: Head Turn</button>
-          <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc D: Corner</button>
+          <button class="btn" data-tm-scare="UNEXPECTED_CROSSING" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc C: Crossing</button>
+          <button class="btn" data-tm-scare="THE_HEAD_NOD" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc D: Head Nod</button>
+          <button class="btn" data-tm-scare="THE_OBSERVER" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc E: Observer</button>
+          <button class="btn" data-tm-scare="THE_HEAD_TURN" style="padding:4px 5px; font-size:10px;">Head Turn</button>
+          <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px;">Corner Appear</button>
           <button class="btn" data-tm-scare="CORNER_CROUCH" style="padding:4px 5px; font-size:10px;">Corner Crouch</button>
-          <button class="btn" data-tm-scare="QUICK_CROSSING" style="padding:4px 5px; font-size:10px;">Quick Crossing</button>
           <button class="btn" data-tm-scare="THE_PEEKER" style="padding:4px 5px; font-size:10px;">The Peeker</button>
           <button class="btn" data-tm-scare="BEHIND_YOU" style="padding:4px 5px; font-size:10px;">Behind You</button>
           <button class="btn" data-tm-scare="FALSE_SAFE_ROOM" style="padding:4px 5px; font-size:10px;">False Safe</button>
@@ -837,16 +1074,6 @@ export class GameEngine {
       this.uiRoot.querySelector('#pause-overlay')?.remove();
       this.mode = 'playing';
       this.player.setEnabled(true);
-    }
-  }
-
-  private handleToggleFlashlight(): void {
-    if (!this.flashlight) return;
-    this.audio.initOnUserGesture();
-    const ok = this.flashlight.toggle();
-    this.audio.playFlashlightClick();
-    if (!ok) {
-      this.hud.showSubtitle('Battery depleted — find a spare battery.', 1800);
     }
   }
 
@@ -1208,16 +1435,7 @@ export class GameEngine {
 
   private handleCaught(directJumpscare = false): void {
     this.damageInvulnTimer = 2.6;
-    if (!directJumpscare) {
-      this.player.health = Math.max(0, this.player.health - 1);
-      if (this.player.health > 0) {
-        this.hud.triggerScareFlash(320);
-        this.audio.playScareSting(true);
-        this.hud.showSubtitle('Get back — keep moving.', 2000);
-        return;
-      }
-    }
-
+    this.player.health = 0;
     this.startFullScreenJumpscare(undefined, directJumpscare);
   }
 
@@ -1350,28 +1568,30 @@ export class GameEngine {
       } else if (this.damageInvulnTimer > 0) {
         this.damageInvulnTimer -= dt;
       } else if (caught) {
-        this.handleCaught(false);
+        this.handleCaught(true);
       }
 
+      const interactKey = formatKeyCode(this.saveData.keybinds.interact);
       const target = this.findNearbyInteractable();
       let prompt: string | null = null;
       if (target.collectible) {
-        if (target.collectible.kind === 'battery') prompt = '[E] Pick up Battery';
+        if (target.collectible.kind === 'battery')
+          prompt = `[${interactKey}] Pick up Battery`;
         else if (target.collectible.kind === 'keycard')
-          prompt = '[E] Pick up Security Keycard';
+          prompt = `[${interactKey}] Pick up Security Keycard`;
         else if (target.collectible.kind === 'lore')
-          prompt = `[E] Read ${target.collectible.loreTitle ?? 'Document'}`;
+          prompt = `[${interactKey}] Read ${target.collectible.loreTitle ?? 'Document'}`;
         else if (target.collectible.kind === 'secret_console')
-          prompt = '[E] Override Containment Lock (Secret)';
-        else prompt = '[E] Activate Power Breaker';
+          prompt = `[${interactKey}] Override Containment Lock (Secret)`;
+        else prompt = `[${interactKey}] Activate Power Breaker`;
       } else if (target.lockedDoor) {
         prompt = this.hasKeycard
-          ? '[E] Unlock Maintenance Door'
+          ? `[${interactKey}] Unlock Maintenance Door`
           : 'LOCKED — Needs Security Keycard';
       } else if (target.atExit) {
         prompt =
           this.fusesCollected >= this.currentLevel.definition.requiredFuses
-            ? `[E] Board ${this.currentLevel.definition.nextSectorLabel ?? 'Exit Lift'}`
+            ? `[${interactKey}] Board ${this.currentLevel.definition.nextSectorLabel ?? 'Exit Lift'}`
             : `EXIT LOCKED (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses} Breakers)`;
       }
 

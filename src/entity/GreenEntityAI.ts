@@ -638,26 +638,32 @@ export class GreenEntityAI {
           this.chaseWillFakeVanish &&
           this.chaseSawByPlayer &&
           !this.isPlayerLookingAtMe &&
-          this.lookedAwayDuration > 1.15 &&
-          this.stateTimer > 2.1 &&
-          distToPlayer > 3.2
+          !this.hasLineOfSightToPlayer &&
+          this.lookedAwayDuration > 1.25 &&
+          this.stateTimer > 2.2 &&
+          distToPlayer > 5.0
         ) {
-          this.lookBackCooldown = 26;
+          this.lookBackCooldown = 28;
           this.justVanishedQuietly = true;
-          this.pendingCornerAmbush = Math.random() < 0.7;
+          this.pendingCornerAmbush = Math.random() < 0.75;
           this.setState('DISAPPEAR');
           break;
         }
 
-        if (distToPlayer < 1.35 && this.hasLineOfSightToPlayer) {
+        if (distToPlayer < 1.68 && this.hasLineOfSightToPlayer) {
           caughtPlayer = true;
           this.setState('DISAPPEAR');
-        } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > 2.2) {
+        } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > 2.4) {
           this.setState('SEARCH');
         } else if (this.stateTimer > this.tuning.chaseDuration) {
-          this.justVanishedQuietly = true;
-          this.pendingCornerAmbush = Math.random() < 0.55;
-          this.setState('DISAPPEAR');
+          if (!this.hasLineOfSightToPlayer) {
+            this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = Math.random() < 0.6;
+            this.setState('DISAPPEAR');
+          } else {
+            // Do not awkwardly vanish in plain sight mid-chase; keep pursuit pressure or break off cleanly after LOS is lost
+            this.stateTimer = Math.max(0, this.tuning.chaseDuration - 2.0);
+          }
         }
         break;
       }
@@ -684,16 +690,19 @@ export class GreenEntityAI {
           this.setState('CHASE');
         } else if (this.stateTimer > 6.5 || this.searchTimer > 2.8) {
           this.searchTimer = 0;
-          this.setState(Math.random() < 0.45 ? 'DISAPPEAR' : 'PATROL');
+          this.setState(!this.hasLineOfSightToPlayer && Math.random() < 0.45 ? 'DISAPPEAR' : 'PATROL');
         }
         break;
       }
 
       case 'DISAPPEAR': {
-        this.animator.setState('IDLE');
-        if (!this.hasLineOfSightToPlayer || this.stateTimer >= 0.34) {
+        this.animator.setState('STARE');
+        if (!this.hasLineOfSightToPlayer || this.stateTimer >= 0.42) {
+          if (this.hasLineOfSightToPlayer) {
+            this.level.triggerLocalLightFailure(this.position, 1.15);
+          }
           this.model.rig.root.visible = false;
-          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.25;
+          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.28;
           this.relocateHiddenFromPlayer(player, 14, relocateAhead);
         }
         break;

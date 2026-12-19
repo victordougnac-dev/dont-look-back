@@ -60,6 +60,7 @@ export class GreenEntityAnimator {
   private jawOpen = 0;
   private customJawOverride: number | null = null;
   private customHeadTilt: number | null = null;
+  private customHeadPitch: number | null = null;
 
   private headTiltTimer = 1.6;
   private headTiltTarget = 0;
@@ -100,6 +101,10 @@ export class GreenEntityAnimator {
 
   setCustomHeadTilt(tiltRad: number | null): void {
     this.customHeadTilt = tiltRad;
+  }
+
+  setCustomHeadPitch(pitchRad: number | null): void {
+    this.customHeadPitch = pitchRad;
   }
 
   setState(next: EntityAnimState, freezeCurrentPose = false): void {
@@ -152,6 +157,7 @@ export class GreenEntityAnimator {
     } else if (next !== 'STARE') {
       this.frozenPose = null;
       this.customHeadTilt = null;
+      this.customHeadPitch = null;
       this.customJawOverride = null;
     }
 
@@ -261,25 +267,26 @@ export class GreenEntityAnimator {
         blendSpeed = 6.0;
         const breath = Math.sin(t * 1.45);
         pelvisY = 1.11 + breath * 0.008;
-        spineRotX = 0.08 + breath * 0.015;
-        chestRotX = 0.05 + breath * 0.02;
-        headRotZ = this.headTiltTarget * 0.7;
+        spineRotX = 0.1 + breath * 0.015;
+        spineRotZ = 0.025 + Math.sin(t * 0.7) * 0.02;
+        chestRotX = 0.06 + breath * 0.02;
+        headRotZ = this.headTiltTarget * 0.78 + 0.04;
         headRotX = -0.05 + breath * 0.015;
 
-        lShoulderX = 0.1 + Math.sin(t * 0.9) * 0.02;
-        rShoulderX = 0.1 - Math.sin(t * 0.9) * 0.02;
-        lShoulderZ = -0.24;
-        rShoulderZ = 0.24;
-        lElbowX = -0.24;
-        rElbowX = -0.26;
+        lShoulderX = 0.12 + Math.sin(t * 0.9) * 0.025;
+        rShoulderX = 0.08 - Math.sin(t * 0.9) * 0.025;
+        lShoulderZ = -0.28;
+        rShoulderZ = 0.25;
+        lElbowX = -0.32;
+        rElbowX = -0.22;
 
-        lHipX = -0.28;
-        lHipZ = -0.07;
-        lKneeX = 0.54;
+        lHipX = -0.29;
+        lHipZ = -0.075;
+        lKneeX = 0.56;
         lAnkleX = -0.26;
 
         rHipX = -0.24;
-        rHipZ = 0.07;
+        rHipZ = 0.075;
         rKneeX = 0.48;
         rAnkleX = -0.24;
         break;
@@ -297,10 +304,10 @@ export class GreenEntityAnimator {
         headRotZ = side * 0.34;
         headRotX = -0.08;
 
-        lShoulderZ = -0.25;
-        rShoulderZ = 0.25;
-        lElbowX = -0.26;
-        rElbowX = -0.26;
+        lShoulderZ = -0.27;
+        rShoulderZ = 0.27;
+        lElbowX = -0.28;
+        rElbowX = -0.24;
         lHipX = -0.28;
         lKneeX = 0.54;
         rHipX = -0.28;
@@ -311,7 +318,7 @@ export class GreenEntityAnimator {
 
       case 'STARE': {
         // Freeze ENTIRE body pose (pelvis, spine, chest, arms, wrists, legs, ankles) while ONLY neck & head turn toward camera
-        blendSpeed = this.frozenPose ? 18.0 : 9.0;
+        blendSpeed = this.frozenPose ? 18.0 : 10.5;
         const breath = Math.sin(t * 0.85) * 0.004;
 
         if (this.frozenPose) {
@@ -350,10 +357,11 @@ export class GreenEntityAnimator {
           rAnkleZ = this.frozenPose.rAnkleZ;
         } else {
           pelvisY = 1.11 + breath;
-          lShoulderZ = -0.26;
-          rShoulderZ = 0.26;
-          lElbowX = -0.28;
-          rElbowX = -0.28;
+          spineRotX = 0.06;
+          lShoulderZ = -0.29;
+          rShoulderZ = 0.27;
+          lElbowX = -0.34;
+          rElbowX = -0.24;
           lHipX = -0.26;
           lHipZ = -0.08;
           lKneeX = 0.5;
@@ -365,14 +373,15 @@ export class GreenEntityAnimator {
         }
 
         // Rotate ONLY neck & head smoothly toward player without snapping torso or legs
+        const nodPitch = this.customHeadPitch ?? 0;
         neckRotY = this.stareRelativeYaw * 0.62;
         headRotY = this.stareRelativeYaw * 0.38;
-        neckRotX = -0.04 + this.stareRelativePitch * 0.45;
-        headRotX = this.stareRelativePitch * 0.55;
+        neckRotX = -0.04 + this.stareRelativePitch * 0.45 + nodPitch * 0.45;
+        headRotX = this.stareRelativePitch * 0.55 + nodPitch * 0.65;
         if (this.customHeadTilt !== null) {
           neckRotZ = this.customHeadTilt * 0.42;
           headRotZ = this.customHeadTilt * 0.65;
-        } else if (this.stateTime > 1.4) {
+        } else if (this.stateTime > 1.4 && Math.abs(nodPitch) < 0.02) {
           headRotZ = Math.sin((this.stateTime - 1.4) * 1.4) * 0.22;
         }
 
@@ -511,38 +520,39 @@ export class GreenEntityAnimator {
       }
 
       case 'SNEAK': {
-        blendSpeed = 9.0;
+        blendSpeed = 9.5;
         const c = t * 3.1;
-        const stride = Math.sin(c) + 0.22 * Math.sin(c * 2.0);
-        const opp = Math.sin(c + Math.PI) + 0.22 * Math.sin((c + Math.PI) * 2.0);
+        const stride = Math.sin(c) + 0.24 * Math.sin(c * 2.0);
+        const opp = Math.sin(c + Math.PI + 0.18) + 0.24 * Math.sin((c + Math.PI) * 2.0);
 
-        pelvisY = 0.96 + Math.abs(Math.sin(c)) * 0.04;
-        pelvisRotY = Math.cos(c) * 0.14;
-        pelvisRotZ = Math.sin(c) * 0.06;
+        pelvisY = 0.94 + Math.abs(Math.sin(c)) * 0.045;
+        pelvisRotY = Math.cos(c) * 0.16;
+        pelvisRotZ = Math.sin(c) * 0.075;
 
-        spineRotX = 0.26;
-        chestRotX = 0.22;
-        chestRotY = -pelvisRotY * 0.6;
-        neckRotX = -0.22;
+        spineRotX = 0.28;
+        spineRotZ = Math.sin(c * 0.5) * 0.05;
+        chestRotX = 0.24;
+        chestRotY = -pelvisRotY * 0.68;
+        neckRotX = -0.24;
         headRotX = -0.18;
-        headRotZ = this.headTiltTarget * 0.85;
+        headRotZ = this.headTiltTarget * 0.9 + Math.sin(t * 0.7) * 0.06;
 
-        // Long arms dangling forward & clearly outside bent knees
-        lShoulderX = 0.38 + opp * 0.22;
-        rShoulderX = 0.38 + stride * 0.22;
-        lShoulderZ = -0.3;
-        rShoulderZ = 0.3;
-        lElbowX = -0.24;
-        rElbowX = -0.28;
+        // Long asymmetric bent arms outside knees & torso
+        lShoulderX = 0.34 + opp * 0.26;
+        rShoulderX = 0.44 + stride * 0.22;
+        lShoulderZ = -0.36;
+        rShoulderZ = 0.34;
+        lElbowX = -0.52;
+        rElbowX = -0.34;
 
-        lHipX = -0.58 + stride * 0.42;
-        lHipZ = -0.09;
-        lKneeX = 0.98 + Math.max(0, -stride) * 0.35;
+        lHipX = -0.60 + stride * 0.44;
+        lHipZ = -0.10;
+        lKneeX = 1.02 + Math.max(0, -stride) * 0.35;
         lAnkleX = -0.38;
 
-        rHipX = -0.58 + opp * 0.42;
-        rHipZ = 0.09;
-        rKneeX = 0.98 + Math.max(0, -opp) * 0.35;
+        rHipX = -0.60 + opp * 0.44;
+        rHipZ = 0.10;
+        rKneeX = 1.02 + Math.max(0, -opp) * 0.35;
         rAnkleX = -0.38;
         break;
       }
@@ -550,59 +560,59 @@ export class GreenEntityAnimator {
       case 'ALIEN_RUN':
       case 'CHASE': {
         const isChase = this.state === 'CHASE';
-        blendSpeed = 16.0;
-        const speedFactor = THREE.MathUtils.clamp(this.moveSpeed / 4.6, 0.85, 2.35);
-        this.runPhase += clampedDt * (isChase ? 10.4 : 9.2) * speedFactor;
+        blendSpeed = 18.0;
+        const speedFactor = THREE.MathUtils.clamp(this.moveSpeed / 4.6, 0.85, 2.45);
+        this.runPhase += clampedDt * (isChase ? 10.8 : 9.5) * speedFactor;
         const run = this.runPhase;
 
         // Asymmetric biologically unnatural stride rhythm
-        const strideL = Math.sin(run) + 0.14 * Math.sin(run * 2.0);
-        const strideR = Math.sin(run + Math.PI + 0.26) + 0.14 * Math.sin((run + 0.26) * 2.0);
+        const strideL = Math.sin(run) + 0.16 * Math.sin(run * 2.0);
+        const strideR = Math.sin(run + Math.PI + 0.28) + 0.16 * Math.sin((run + 0.28) * 2.0);
 
         // Subtle torso bob & lateral weave
         const bob = Math.abs(Math.sin(run));
-        pelvisY = (isChase ? 0.99 : 1.03) + bob * 0.085;
-        pelvisRotY = Math.cos(run) * 0.22;
-        pelvisRotZ = Math.sin(run) * 0.085;
+        pelvisY = (isChase ? 0.98 : 1.02) + bob * 0.085;
+        pelvisRotY = Math.cos(run) * 0.24;
+        pelvisRotZ = Math.sin(run) * 0.095;
 
         // Pronounced natural forward sprint lean + uneven shoulder twist
-        spineRotX = isChase ? 0.30 : 0.23;
-        spineRotZ = Math.sin(run * 0.5) * 0.085;
-        chestRotX = isChase ? 0.21 : 0.16;
-        chestRotY = -pelvisRotY * 0.72 + Math.sin(run * 0.5) * 0.12;
-        chestRotZ = -pelvisRotZ * 0.45;
+        spineRotX = isChase ? 0.32 : 0.24;
+        spineRotZ = Math.sin(run * 0.5) * 0.105;
+        chestRotX = isChase ? 0.22 : 0.17;
+        chestRotY = -pelvisRotY * 0.74 + Math.sin(run * 0.5) * 0.14;
+        chestRotZ = -pelvisRotZ * 0.5 + 0.04;
 
         // Unnaturally stable staring head: counter-rotates against spine/chest!
-        neckRotX = -(spineRotX + chestRotX) * 0.76;
-        neckRotY = -chestRotY * 0.8;
-        neckRotZ = -(spineRotZ + chestRotZ) * 0.76;
+        neckRotX = -(spineRotX + chestRotX) * 0.78;
+        neckRotY = -chestRotY * 0.82;
+        neckRotZ = -(spineRotZ + chestRotZ) * 0.78;
         headRotX = -0.14;
         headRotY = -pelvisRotY * 0.28;
-        headRotZ = -pelvisRotZ * 0.38;
+        headRotZ = -pelvisRotZ * 0.4;
 
-        // Arms stay strictly OUTSIDE torso (lShoulderZ <= -0.40, rShoulderZ >= +0.40) with bent elbows
-        lShoulderX = -0.22 + strideR * 0.82;
-        lShoulderY = -0.24;
-        lShoulderZ = -0.42 - Math.abs(strideR) * 0.2;
-        lElbowX = -0.94 + Math.sin(run + 0.6) * 0.32;
+        // Arms stay strictly OUTSIDE torso (lShoulderZ <= -0.46, rShoulderZ >= +0.46) with bent elbows & asymmetric swing
+        lShoulderX = -0.24 + strideR * 0.84;
+        lShoulderY = -0.28;
+        lShoulderZ = -0.48 - Math.abs(strideR) * 0.22;
+        lElbowX = -0.98 + Math.sin(run + 0.6) * 0.34;
 
-        rShoulderX = -0.36 + strideL * 0.76;
-        rShoulderY = 0.26;
-        rShoulderZ = 0.46 + Math.abs(strideL) * 0.22;
-        rElbowX = -0.78 - Math.cos(run * 1.5) * 0.32;
+        rShoulderX = -0.40 + strideL * 0.76;
+        rShoulderY = 0.28;
+        rShoulderZ = 0.50 + Math.abs(strideL) * 0.24;
+        rElbowX = -0.82 - Math.cos(run * 1.5) * 0.34;
 
         // Long irregular bent-knee strides matching speed, feet never crossing
-        lHipX = -0.42 + strideL * 0.86;
-        lHipZ = -0.09;
-        lKneeX = 0.68 + Math.max(0, -strideL) * 0.84;
+        lHipX = -0.44 + strideL * 0.88;
+        lHipZ = -0.10;
+        lKneeX = 0.70 + Math.max(0, -strideL) * 0.86;
         lAnkleX = -0.24;
 
-        rHipX = -0.42 + strideR * 0.88;
-        rHipZ = 0.09;
-        rKneeX = 0.68 + Math.max(0, -strideR) * 0.86;
+        rHipX = -0.44 + strideR * 0.90;
+        rHipZ = 0.10;
+        rKneeX = 0.70 + Math.max(0, -strideR) * 0.88;
         rAnkleX = -0.24;
 
-        jawTarget = isChase ? 0.62 + Math.sin(run * 2) * 0.1 : 0.34 + Math.sin(run * 2) * 0.08;
+        jawTarget = isChase ? 0.66 + Math.sin(run * 2) * 0.1 : 0.36 + Math.sin(run * 2) * 0.08;
         break;
       }
 
