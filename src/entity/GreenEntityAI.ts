@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   CellCoord,
+  ChaseStyle,
   EntityAIState,
   LevelEntityTuning,
   PlayerSnapshot,
@@ -25,6 +26,7 @@ export class GreenEntityAI {
   readonly position = new THREE.Vector3();
 
   aiState: EntityAIState = 'PATROL';
+  chaseStyle: ChaseStyle = 'LONG_CORRIDOR_HUNT';
   yaw = 0;
   hasLineOfSightToPlayer = false;
   lastKnownPlayerPos: THREE.Vector3 | null = null;
@@ -37,11 +39,12 @@ export class GreenEntityAI {
   lookedAwayDuration = 0;
   pendingCornerAmbush = false;
   justVanishedQuietly = false;
+  justStartedChase = false;
 
   // THE STARE behaviour state
   isStaring = false;
   private stareTimer = 0;
-  private stareDuration = 2.8;
+  private stareDuration = 2.6;
   private stareCooldown = 4.0;
   private stareInterruptedDance = false;
 
@@ -60,10 +63,13 @@ export class GreenEntityAI {
   private observeVariant: 'IDLE' | 'DANCE' | 'HEAD_TILT' = 'DANCE';
   private stressContext: StressSnapshot | null = null;
 
-  // Unpredictable chase variables
+  // Chase variety state
   private chaseWillFakeVanish = false;
   private chaseSawByPlayer = false;
   private lookBackCooldown = 0;
+  private silentPursuitRevealed = false;
+  private fakeEscapeRetreatTarget: THREE.Vector3 | null = null;
+  private fakeEscapeFlipped = false;
 
   constructor(
     model: GreenEntityModel,
@@ -102,13 +108,64 @@ export class GreenEntityAI {
     this.stressContext = stress;
   }
 
-  setState(next: EntityAIState): void {
-    if (next === 'CHASE' && this.stressContext) {
-      if (this.stressContext.level === 'Calm' || this.stressContext.isNearObjective) {
-        next = 'OBSERVE';
+  pickChaseStyle(): ChaseStyle {
+    const r = Math.random();
+    const sLevel = this.stressContext?.level ?? 'Alert';
+    if (sLevel === 'Calm') {
+      return r < 0.34
+        ? 'SILENT_PURSUIT'
+        : r < 0.72
+        ? 'LONG_CORRIDOR_HUNT'
+        : 'CORNER_AMBUSH';
+    }
+    if (r < 0.24) return 'DIRECT_CHARGE';
+    if (r < 0.52) return 'LONG_CORRIDOR_HUNT';
+    if (r < 0.72) return 'CORNER_AMBUSH';
+    if (r < 0.87) return 'SILENT_PURSUIT';
+    return 'FAKE_ESCAPE';
+  }
+
+  startChase(style?: ChaseStyle, playerPos?: THREE.Vector3): void {
+    this.chaseStyle = style ?? this.pickChaseStyle();
+    this.silentPursuitRevealed = this.chaseStyle !== 'SILENT_PURSUIT';
+    this.fakeEscapeFlipped = false;
+    this.fakeEscapeRetreatTarget = null;
+    if (this.chaseStyle === 'FAKE_ESCAPE' && playerPos) {
+      this.fakeEscapeRetreatTarget = this.findRetreatCornerPoint(playerPos);
+    }
+    this.aiState = 'Patrol_Tmp' as EntityAIState; // Force clean CHASE entry
+    this.setState('CHASE');
+  }
+
+  private findRetreatCornerPoint(playerPos: THREE.Vector3): THREE.Vector3 {
+    const away = new THREE.Vector3().subVectors(this.position, playerPos);
+    away.y = 0;
+    if (away.lengthSq() > 0.01) away.normalize();
+    else away.set(1, 0, 0);
+
+    let best = this.pickFarPatrolPoint(playerPos);
+    let bestScore = -1e9;
+    const playerEye = new THREE.Vector3(playerPos.x, 1.5, playerPos.z);
+    for (const c of this.level.walkableCells) {
+      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const d = wp.distanceTo(this.position);
+      if (d < 5 || d > 14) continue;
+      const dir = new THREE.Vector3().subVectors(wp, this.position).normalize();
+      const align = dir.dot(away);
+      const wpEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const occluded = !this.level.hasLineOfSight(playerEye, wpEye);
+      const score = align * 6 + (occluded ? 5 : 0);
+      if (score > bestScore) {
+        bestScore = score;
+        best = wp;
       }
     }
+    return best;
+  }
+
+  setState(next: EntityAIState): void {
     if (this.aiState === next) return;
+    const prev = this.aiState;
     this.aiState = next;
     this.stateTimer = 0;
     this.isStaring = false;
@@ -118,23 +175,42 @@ export class GreenEntityAI {
       const sLevel = this.stressContext?.level ?? 'Alert';
       if (sLevel === 'Calm') {
         this.observeVariant =
-          r < 0.55 + this.tuning.unpredictability * 0.25
+          r < 0.48 + this.tuning.unpredictability * 0.2
             ? 'DANCE'
-            : r < 0.85
+            : r < 0.78
             ? 'IDLE'
             : 'HEAD_TILT';
       } else if (sLevel === 'Alert') {
-        this.observeVariant = r < 0.45 ? 'HEAD_TILT' : r < 0.8 ? 'DANCE' : 'IDLE';
+        this.observeVariant = r < 0.48 ? 'HEAD_TILT' : r < 0.8 ? 'DANCE' : 'IDLE';
       } else {
-        this.observeVariant = r < 0.58 ? 'HEAD_TILT' : r < 0.85 ? 'IDLE' : 'DANCE';
+        this.observeVariant = r < 0.6 ? 'HEAD_TILT' : r < 0.85 ? 'IDLE' : 'DANCE';
       }
       this.audio.playObserveCue();
     } else if (next === 'CHASE') {
-      this.audio.playChaseStart();
+      if (prev !== ('Patrol_Tmp' as EntityAIState)) {
+        this.chaseStyle = this.pickChaseStyle();
+        this.silentPursuitRevealed = this.chaseStyle !== 'SILENT_PURSUIT';
+        this.fakeEscapeFlipped = false;
+        this.fakeEscapeRetreatTarget =
+          this.chaseStyle === 'FAKE_ESCAPE' && this.lastKnownPlayerPos
+            ? this.findRetreatCornerPoint(this.lastKnownPlayerPos)
+            : null;
+      }
+      if (this.chaseStyle !== 'SILENT_PURSUIT') {
+        this.audio.playChaseStart();
+      } else {
+        this.audio.playNearbyRoomSteps();
+      }
+      this.justStartedChase = true;
       this.losLostTimer = 0;
       this.chaseSawByPlayer = false;
       this.justVanishedQuietly = false;
-      const fakeChance = 0.35 + this.tuning.unpredictability * 0.3;
+      const fakeChance =
+        this.chaseStyle === 'CORNER_AMBUSH'
+          ? 0.85
+          : this.chaseStyle === 'LONG_CORRIDOR_HUNT'
+          ? 0.1
+          : 0.26 + this.tuning.unpredictability * 0.22;
       this.chaseWillFakeVanish =
         this.lookBackCooldown <= 0 && Math.random() < fakeChance;
     } else if (next === 'DISAPPEAR') {
@@ -507,25 +583,33 @@ export class GreenEntityAI {
       this.updateNeckStareAngle(player.position);
       this.animator.setState('STARE', this.stareInterruptedDance);
 
-      // Resume dancing if player looks away early, or resolve after stare duration
+      // Resume dancing briefly if player looks away early, or resolve into stalking / chase
       if (!this.isPlayerLookingAtMe && this.lookedAwayDuration > 0.7 && this.stareInterruptedDance) {
         this.isStaring = false;
         this.observeVariant = 'DANCE';
         this.setState('OBSERVE');
-      } else if (distToPlayer < 4.5 && this.hasLineOfSightToPlayer) {
+      } else if (distToPlayer < 4.8 && this.hasLineOfSightToPlayer) {
         this.isStaring = false;
-        this.setState(Math.random() < 0.5 ? 'CHASE' : 'DISAPPEAR');
+        if (Math.random() < 0.78) {
+          this.startChase('DIRECT_CHARGE', player.position);
+        } else {
+          this.justVanishedQuietly = true;
+          this.setState('DISAPPEAR');
+        }
       } else if (this.stareTimer >= this.stareDuration) {
         this.isStaring = false;
         const roll = Math.random();
-        if (this.stareInterruptedDance && roll < 0.36) {
+        if (this.stareInterruptedDance && roll < 0.24) {
           this.observeVariant = 'DANCE';
           this.setState('OBSERVE');
-        } else if (roll < 0.68) {
-          this.justVanishedQuietly = true;
-          this.setState('DISAPPEAR');
-        } else {
+        } else if (roll < 0.56) {
           this.setState('STALK');
+        } else if (roll < 0.84) {
+          this.startChase(undefined, player.position);
+        } else {
+          this.justVanishedQuietly = true;
+          this.pendingCornerAmbush = true;
+          this.setState('DISAPPEAR');
         }
       }
 
@@ -542,7 +626,7 @@ export class GreenEntityAI {
           this.isPlayerLookingAtMe &&
           this.lookAtDuration > 0.3 &&
           this.stareCooldown <= 0 &&
-          Math.random() < 0.55
+          Math.random() < 0.45
         ) {
           this.triggerTheStare(player.position, false);
           break;
@@ -550,11 +634,14 @@ export class GreenEntityAI {
         if (this.hasLineOfSightToPlayer) {
           this.facePosition(player.position, dt);
           if (this.detectionProgress >= this.tuning.reactionDelay) {
-            this.setState(
-              Math.random() < this.tuning.stalkAggression ? 'STALK' : 'OBSERVE'
-            );
+            const roll = Math.random();
+            if (roll < 0.34 + this.tuning.stalkAggression * 0.28) {
+              this.startChase(undefined, player.position);
+            } else {
+              this.setState(roll < 0.78 ? 'STALK' : 'OBSERVE');
+            }
           }
-        } else if (this.stateTimer > 3.2) {
+        } else if (this.stateTimer > 2.6) {
           this.setState('PATROL');
         }
         break;
@@ -570,7 +657,7 @@ export class GreenEntityAI {
         const arrived = this.moveToward(target, this.tuning.patrolSpeed, dt);
         if (arrived) {
           this.patrolIndex = (this.patrolIndex + 1) % waypoints.length;
-          if (Math.random() < 0.55) {
+          if (Math.random() < 0.35) {
             this.setState('IDLE');
           }
         }
@@ -579,7 +666,7 @@ export class GreenEntityAI {
           this.isPlayerLookingAtMe &&
           this.lookAtDuration > 0.45 &&
           this.stareCooldown <= 0 &&
-          Math.random() < 0.35
+          Math.random() < 0.32
         ) {
           this.triggerTheStare(player.position, false);
           break;
@@ -587,12 +674,12 @@ export class GreenEntityAI {
 
         if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
           if (
-            distToPlayer < 8.2 &&
-            Math.random() < this.tuning.stalkAggression * 0.45
+            distToPlayer < 9.5 &&
+            Math.random() < 0.22 + this.tuning.stalkAggression * 0.28
           ) {
-            this.setState('CHASE');
+            this.startChase(undefined, player.position);
           } else {
-            this.setState(Math.random() < 0.42 ? 'OBSERVE' : 'STALK');
+            this.setState(Math.random() < 0.45 ? 'OBSERVE' : 'STALK');
           }
         }
         break;
@@ -602,10 +689,12 @@ export class GreenEntityAI {
         this.animator.setState('SNEAK');
         const dest = this.lastKnownPlayerPos ?? player.position;
         const arrived = this.moveToward(dest, this.tuning.sneakSpeed, dt);
-        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay) {
-          this.setState(
-            Math.random() < this.tuning.stalkAggression ? 'CHASE' : 'STALK'
-          );
+        if (this.hasLineOfSightToPlayer && this.detectionProgress >= this.tuning.reactionDelay * 0.85) {
+          if (Math.random() < 0.32 + this.tuning.stalkAggression * 0.28) {
+            this.startChase(undefined, player.position);
+          } else {
+            this.setState('STALK');
+          }
         } else if (arrived || this.stateTimer > 8) {
           this.setState('SEARCH');
         }
@@ -614,33 +703,40 @@ export class GreenEntityAI {
 
       case 'OBSERVE': {
         this.animator.setState(this.observeVariant);
-        // Only gently orient body if NOT dancing (or let DANCE face general direction while neck handles STARE!)
         if (this.observeVariant !== 'DANCE') {
           this.facePosition(player.position, dt);
         }
 
-        // Player looks directly at the dancing/observing entity -> interrupt with THE STARE!
+        // Player looks directly at observing entity -> trigger THE STARE
         if (
           this.isPlayerLookingAtMe &&
           this.lookAtDuration > 0.32 &&
           this.stareCooldown <= 0 &&
-          Math.random() < 0.68
+          Math.random() < 0.55
         ) {
           this.triggerTheStare(player.position, this.observeVariant === 'DANCE');
           break;
         }
 
-        if (distToPlayer < 5.2 && this.hasLineOfSightToPlayer) {
-          if (Math.random() < this.tuning.stalkAggression * 0.65) {
-            this.setState('CHASE');
+        if (distToPlayer < 5.6 && this.hasLineOfSightToPlayer) {
+          if (Math.random() < 0.55 + this.tuning.stalkAggression * 0.25) {
+            this.startChase(distToPlayer < 4.5 ? 'DIRECT_CHARGE' : undefined, player.position);
           } else {
             this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = true;
             this.setState('DISAPPEAR');
           }
-        } else if (this.stateTimer > 6.5) {
-          this.setState(
-            Math.random() < this.tuning.stalkAggression ? 'STALK' : 'DISAPPEAR'
-          );
+        } else if (this.stateTimer > 5.0) {
+          const r = Math.random();
+          if (r < 0.34 + this.tuning.stalkAggression * 0.24) {
+            this.startChase(undefined, player.position);
+          } else if (r < 0.82) {
+            this.setState('STALK');
+          } else {
+            this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = true;
+            this.setState('DISAPPEAR');
+          }
         }
         break;
       }
@@ -652,60 +748,110 @@ export class GreenEntityAI {
 
         if (this.hasLineOfSightToPlayer) {
           if (
-            distToPlayer < 6.4 ||
-            (this.stateTimer > 5.0 && Math.random() < this.tuning.stalkAggression)
+            distToPlayer < 6.5 ||
+            (this.stateTimer > 4.2 && Math.random() < 0.34 + this.tuning.stalkAggression * 0.32)
           ) {
-            this.setState('CHASE');
+            this.startChase(undefined, player.position);
           }
-        } else if (this.losLostTimer > 4.2) {
+        } else if (this.losLostTimer > 4.8) {
           this.setState('SEARCH');
         }
         break;
       }
 
       case 'CHASE': {
-        this.animator.setState(
-          this.level.definition.id >= 4 ? 'CHASE' : 'ALIEN_RUN'
-        );
+        // Reveal SILENT_PURSUIT once the player spots it or it gets close
+        if (this.chaseStyle === 'SILENT_PURSUIT' && !this.silentPursuitRevealed) {
+          if (distToPlayer < 6.8 || (this.isPlayerLookingAtMe && distToPlayer < 12.5)) {
+            this.silentPursuitRevealed = true;
+            this.audio.playChaseStart();
+          }
+        }
+
+        // Handle FAKE_ESCAPE: initially sprint away around a corner, then vanish to ambush ahead
+        if (this.chaseStyle === 'FAKE_ESCAPE' && !this.fakeEscapeFlipped) {
+          this.animator.setState('ALIEN_RUN');
+          const retreat = this.fakeEscapeRetreatTarget ?? this.pickFarPatrolPoint(player.position);
+          const reached = this.moveToward(retreat, this.tuning.chaseSpeed * 1.12, dt);
+          if ((!this.hasLineOfSightToPlayer && this.stateTimer > 1.1) || reached || this.stateTimer > 2.6) {
+            this.fakeEscapeFlipped = true;
+            this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = true;
+            this.setState('DISAPPEAR');
+          }
+          break;
+        }
+
+        // Select animation and speed per ChaseStyle (players can outrun by sprinting & breaking corners)
+        let chaseAnim: 'CHASE' | 'ALIEN_RUN' | 'SNEAK' =
+          this.level.definition.id >= 4 ? 'CHASE' : 'ALIEN_RUN';
+        let speedMult = 1.0;
+        let corridorPersistenceSec = 4.6;
+        let maxChaseDuration = this.tuning.chaseDuration;
+
+        if (this.chaseStyle === 'DIRECT_CHARGE') {
+          chaseAnim = 'CHASE';
+          speedMult = 1.24;
+          corridorPersistenceSec = 3.0;
+          maxChaseDuration = this.tuning.chaseDuration * 0.78;
+        } else if (this.chaseStyle === 'LONG_CORRIDOR_HUNT') {
+          chaseAnim = this.stateTimer % 2.8 < 1.5 ? 'ALIEN_RUN' : 'CHASE';
+          speedMult = 1.05;
+          corridorPersistenceSec = 7.2;
+          maxChaseDuration = this.tuning.chaseDuration * 1.28;
+        } else if (this.chaseStyle === 'SILENT_PURSUIT') {
+          chaseAnim = this.silentPursuitRevealed ? 'CHASE' : 'SNEAK';
+          speedMult = this.silentPursuitRevealed ? 1.1 : 0.92;
+          corridorPersistenceSec = 6.0;
+          maxChaseDuration = this.tuning.chaseDuration * 1.2;
+        } else if (this.chaseStyle === 'CORNER_AMBUSH') {
+          chaseAnim = 'ALIEN_RUN';
+          speedMult = 1.08;
+          corridorPersistenceSec = 3.4;
+        }
+
+        this.animator.setState(chaseAnim);
         const target = this.hasLineOfSightToPlayer
           ? player.position
           : this.lastKnownPlayerPos ?? player.position;
 
-        if (distToPlayer < 3.8 && this.hasLineOfSightToPlayer) {
-          this.chargeStepToward(player.position, 28, dt, 1.5);
+        const lungeDist = this.chaseStyle === 'DIRECT_CHARGE' ? 3.2 : 2.3;
+        const lungeSpeed = this.tuning.chaseSpeed * (this.chaseStyle === 'DIRECT_CHARGE' ? 1.48 : 1.22);
+        if (distToPlayer < lungeDist && this.hasLineOfSightToPlayer) {
+          this.chargeStepToward(player.position, lungeSpeed, dt, 1.38);
         } else {
-          this.moveToward(target, this.tuning.chaseSpeed, dt);
+          this.moveToward(target, this.tuning.chaseSpeed * speedMult, dt);
         }
 
+        // CORNER_AMBUSH or look-back vanish relocates ahead at another corner
         if (
           this.chaseWillFakeVanish &&
           this.chaseSawByPlayer &&
           !this.isPlayerLookingAtMe &&
           !this.hasLineOfSightToPlayer &&
-          this.lookedAwayDuration > 1.25 &&
-          this.stateTimer > 2.2 &&
-          distToPlayer > 5.0
+          this.lookedAwayDuration > (this.chaseStyle === 'CORNER_AMBUSH' ? 0.85 : 1.35) &&
+          this.stateTimer > 1.8 &&
+          distToPlayer > 4.8
         ) {
-          this.lookBackCooldown = 28;
+          this.lookBackCooldown = 22;
           this.justVanishedQuietly = true;
-          this.pendingCornerAmbush = Math.random() < 0.75;
+          this.pendingCornerAmbush = true;
           this.setState('DISAPPEAR');
           break;
         }
 
-        if (distToPlayer < 1.68 && this.hasLineOfSightToPlayer) {
+        if (distToPlayer < 1.46 && this.hasLineOfSightToPlayer) {
           caughtPlayer = true;
           this.setState('DISAPPEAR');
-        } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > 2.4) {
+        } else if (!this.hasLineOfSightToPlayer && this.losLostTimer > corridorPersistenceSec) {
           this.setState('SEARCH');
-        } else if (this.stateTimer > this.tuning.chaseDuration) {
+        } else if (this.stateTimer > maxChaseDuration) {
           if (!this.hasLineOfSightToPlayer) {
             this.justVanishedQuietly = true;
-            this.pendingCornerAmbush = Math.random() < 0.6;
+            this.pendingCornerAmbush = Math.random() < 0.72;
             this.setState('DISAPPEAR');
           } else {
-            // Do not awkwardly vanish in plain sight mid-chase; keep pursuit pressure or break off cleanly after LOS is lost
-            this.stateTimer = Math.max(0, this.tuning.chaseDuration - 2.0);
+            this.stateTimer = Math.max(0, maxChaseDuration - 2.2);
           }
         }
         break;
@@ -718,7 +864,7 @@ export class GreenEntityAI {
         if (this.lastKnownPlayerPos) {
           const arrived = this.moveToward(
             this.lastKnownPlayerPos,
-            this.tuning.patrolSpeed * 1.1,
+            this.tuning.patrolSpeed * 1.15,
             dt
           );
           if (arrived) {
@@ -728,12 +874,12 @@ export class GreenEntityAI {
         }
         if (
           this.hasLineOfSightToPlayer &&
-          this.detectionProgress >= this.tuning.reactionDelay * 0.7
+          this.detectionProgress >= this.tuning.reactionDelay * 0.6
         ) {
-          this.setState('CHASE');
-        } else if (this.stateTimer > 6.5 || this.searchTimer > 2.8) {
+          this.startChase(undefined, player.position);
+        } else if (this.stateTimer > 6.0 || this.searchTimer > 2.4) {
           this.searchTimer = 0;
-          this.setState(!this.hasLineOfSightToPlayer && Math.random() < 0.45 ? 'DISAPPEAR' : 'PATROL');
+          this.setState(!this.hasLineOfSightToPlayer && Math.random() < 0.2 ? 'DISAPPEAR' : 'PATROL');
         }
         break;
       }
@@ -745,8 +891,8 @@ export class GreenEntityAI {
             this.level.triggerLocalLightFailure(this.position, 1.15);
           }
           this.model.rig.root.visible = false;
-          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.28;
-          this.relocateHiddenFromPlayer(player, 14, relocateAhead);
+          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.52;
+          this.relocateHiddenFromPlayer(player, 11, relocateAhead);
         }
         break;
       }

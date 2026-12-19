@@ -34,6 +34,10 @@ export type ScareEventType =
   | 'QUICK_CROSSING'
   | 'UNEXPECTED_CROSSING'
   | 'THE_PEEKER'
+  | 'PEEKER_DISTANT'
+  | 'PEEKER_MISSING_OBSERVER'
+  | 'PEEKER_CORNER_CHARGE'
+  | 'PEEKER_FALSE_DISAPPEAR'
   | 'DISTANT_OBSERVATION'
   | 'THE_OBSERVER'
   | 'THE_HEAD_NOD'
@@ -44,6 +48,21 @@ export type ScareEventType =
   | 'CHASE_INITIATION'
   | 'CORNER_AMBUSH'
   | 'CORNER_CROUCH';
+
+export type ChaseStyle =
+  | 'DIRECT_CHARGE'
+  | 'LONG_CORRIDOR_HUNT'
+  | 'CORNER_AMBUSH'
+  | 'SILENT_PURSUIT'
+  | 'FAKE_ESCAPE';
+
+export type DistantSightingOutcome =
+  | 'run_at_player'
+  | 'run_around_corner'
+  | 'peek_another_corridor'
+  | 'slow_stalk_approach'
+  | 'flicker_corner_reappear'
+  | 'observe_then_chase';
 
 export type FlashlightRangeMode = 'CLOSE' | 'BALANCED' | 'LONG';
 
@@ -171,6 +190,16 @@ export interface EncounterRecord {
   becameChase: boolean;
   playerEscaped: boolean;
   jumpscareOccurred: boolean;
+  chaseStyle?: ChaseStyle;
+  isNonLethalCloseScare?: boolean;
+}
+
+export interface EncounterMetrics {
+  distantSightings: number;
+  cornerEncounters: number;
+  chases: number;
+  nonLethalJumpscares: number;
+  lethalJumpscares: number;
 }
 
 export interface PlayerSnapshot {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {
+  ChaseStyle,
   CollectibleSpawn,
   EntityAnimState,
   GameSaveData,
@@ -825,7 +826,7 @@ export class GameEngine {
           <button class="btn" id="tm-dir-reset" style="padding:3px 6px; font-size:10px;">Reset Mem</button>
         </div>
 
-        <div class="menu-section-label" style="margin:0;">Scare & Corner Triggers</div>
+        <div class="menu-section-label" style="margin:0;">Scare &amp; Corner Peeking</div>
         <div style="display:grid; grid-template-columns:1fr 1fr; gap:4px;">
           <button class="btn" data-tm-scare="CORRIDOR_CHARGE" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc A: Charge</button>
           <button class="btn" data-tm-scare="DISAPPEARING_FIGURE" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc B: Blackout</button>
@@ -833,13 +834,25 @@ export class GameEngine {
           <button class="btn" data-tm-scare="THE_HEAD_NOD" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Enc D: Head Nod</button>
           <button class="btn" data-tm-scare="THE_OBSERVER" style="padding:4px 5px; font-size:10px; border-color:rgba(160,210,120,0.4);">Enc E: Observer</button>
           <button class="btn" data-tm-scare="THE_HEAD_TURN" style="padding:4px 5px; font-size:10px;">Head Turn</button>
-          <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px;">Corner Appear</button>
-          <button class="btn" data-tm-scare="CORNER_CROUCH" style="padding:4px 5px; font-size:10px;">Corner Crouch</button>
           <button class="btn" data-tm-scare="THE_PEEKER" style="padding:4px 5px; font-size:10px;">The Peeker</button>
+          <button class="btn" data-tm-scare="PEEKER_DISTANT" style="padding:4px 5px; font-size:10px;">Peek A: Distant</button>
+          <button class="btn" data-tm-scare="PEEKER_MISSING_OBSERVER" style="padding:4px 5px; font-size:10px;">Peek B: Missing</button>
+          <button class="btn" data-tm-scare="PEEKER_CORNER_CHARGE" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Peek C: Charge</button>
+          <button class="btn" data-tm-scare="PEEKER_FALSE_DISAPPEAR" style="padding:4px 5px; font-size:10px;">Peek D: False</button>
+          <button class="btn" data-tm-scare="SUDDEN_CLOSE" style="padding:4px 5px; font-size:10px; border-color:rgba(220,165,70,0.5);">Close Non-Lethal</button>
+          <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px;">Corner Appear</button>
           <button class="btn" data-tm-scare="BEHIND_YOU" style="padding:4px 5px; font-size:10px;">Behind You</button>
           <button class="btn" data-tm-scare="FALSE_SAFE_ROOM" style="padding:4px 5px; font-size:10px;">False Safe</button>
           <button class="btn" id="tm-dance-stare" style="padding:4px 5px; font-size:10px;">Dance → Stare</button>
-          <button class="btn danger" data-tm-scare="CHASE_INITIATION" style="grid-column:span 2; padding:4px 5px; font-size:10px;">Start Look-Back Chase</button>
+        </div>
+
+        <div class="menu-section-label" style="margin:0;">Chase Styles (5 Modes)</div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+          <button class="btn danger" data-tm-chase="DIRECT_CHARGE" style="padding:3px 6px; font-size:10px;">Direct</button>
+          <button class="btn danger" data-tm-chase="LONG_CORRIDOR_HUNT" style="padding:3px 6px; font-size:10px;">Corridor</button>
+          <button class="btn danger" data-tm-chase="CORNER_AMBUSH" style="padding:3px 6px; font-size:10px;">Ambush</button>
+          <button class="btn danger" data-tm-chase="SILENT_PURSUIT" style="padding:3px 6px; font-size:10px;">Silent</button>
+          <button class="btn danger" data-tm-chase="FAKE_ESCAPE" style="padding:3px 6px; font-size:10px;">Fake Esc</button>
         </div>
 
         <div class="menu-section-label" style="margin:0;">Full-Screen Jumpscares</div>
@@ -972,6 +985,21 @@ export class GameEngine {
           .getDirector()
           .triggerManualScare(type, this.lastSnapshot, this.flashlight);
         this.hud.showSubtitle(`Test Trigger: ${type.replace(/_/g, ' ')}`, 1800);
+      });
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>('[data-tm-chase]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audio.initOnUserGesture();
+        if (!this.directorHooks || !this.lastSnapshot || !this.flashlight) return;
+        this.manualAnimOverride = null;
+        setAnimActive('AUTO');
+        const style = b.dataset.tmChase as ChaseStyle;
+        this.directorHooks
+          .getDirector()
+          .triggerManualChase(style, this.lastSnapshot, this.flashlight);
+        this.hud.showSubtitle(`Chase Style: ${style.replace(/_/g, ' ')}`, 1800);
       });
     });
 
@@ -1645,14 +1673,16 @@ export class GameEngine {
 
         const telEl = this.uiRoot.querySelector('#tm-telemetry');
         if (telEl) {
-          telEl.textContent = `AI: ${ai.aiState} • Anim: ${animState} • ${entityDistance.toFixed(1)}m`;
+          const chaseTag = ai.aiState === 'CHASE' ? ` (${ai.chaseStyle})` : '';
+          telEl.textContent = `AI: ${ai.aiState}${chaseTag} • Anim: ${animState} • ${entityDistance.toFixed(1)}m`;
         }
         const dirEl = this.uiRoot.querySelector('#tm-director');
         if (dirEl) {
           const dir = this.directorHooks.getDirector();
           const st = dir.getStressSnapshot();
-          const memCount = dir.dynamicDirector.getMemory().records.length;
-          dirEl.textContent = `Stress: ${st.level} (${Math.round(st.score)}) • Mem: ${memCount} • ${dir.getDirectorSummary()}`;
+          const mem = dir.dynamicDirector.getMemory();
+          const m = mem.metrics;
+          dirEl.textContent = `Stress: ${st.level} (${Math.round(st.score)}) • Mem: ${mem.records.length} • S:${m.distantSightings} C:${m.cornerEncounters} H:${m.chases} NL:${m.nonLethalJumpscares} L:${m.lethalJumpscares} • ${dir.getDirectorSummary()}`;
         }
 
         if (ai.justVanishedQuietly) {

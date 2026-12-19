@@ -1,5 +1,8 @@
 import {
   AnimationIntentCategory,
+  ChaseStyle,
+  DistantSightingOutcome,
+  EncounterMetrics,
   EncounterRecord,
   HorrorPacingState,
   PlayerSnapshot,
@@ -46,80 +49,116 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
   DISTANT_SILHOUETTE: {
     intent: 'Observation',
     minLevel: 1,
-    allowedStress: ['Calm', 'Alert', 'Nervous'],
-    cooldownSec: 46,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 26,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 14,
+    baseWeight: 18,
   },
   DISTANT_OBSERVATION: {
     intent: 'Observation',
     minLevel: 1,
-    allowedStress: ['Calm', 'Alert', 'Nervous'],
-    cooldownSec: 50,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 19,
   },
   THE_OBSERVER: {
     intent: 'Observation',
     minLevel: 1,
     allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 52,
-    isLethalAttack: false, // Dynamic outcome gated separately by stress & cooldowns
+    cooldownSec: 28,
+    isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 16,
+    baseWeight: 20,
   },
   UNEXPECTED_CROSSING: {
     intent: 'SuddenAppearance',
     minLevel: 1,
     allowedStress: ['Calm', 'Alert', 'Nervous'],
-    cooldownSec: 52,
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 14,
   },
   QUICK_CROSSING: {
     intent: 'SuddenAppearance',
     minLevel: 1,
     allowedStress: ['Calm', 'Alert', 'Nervous'],
-    cooldownSec: 52,
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 13,
+    baseWeight: 12,
   },
   THE_PEEKER: {
     intent: 'SuddenAppearance',
     minLevel: 1,
-    allowedStress: ['Alert', 'Nervous'],
-    cooldownSec: 64,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 32,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 17,
+  },
+  PEEKER_DISTANT: {
+    intent: 'Observation',
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous'],
+    cooldownSec: 28,
+    isLethalAttack: false,
+    blockNearObjective: false,
+    baseWeight: 18,
+  },
+  PEEKER_MISSING_OBSERVER: {
+    intent: 'SuddenAppearance',
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 34,
+    isLethalAttack: false,
+    blockNearObjective: false,
+    baseWeight: 18,
+  },
+  PEEKER_CORNER_CHARGE: {
+    intent: 'Attack',
+    minLevel: 2,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 40,
+    isLethalAttack: true,
+    blockNearObjective: false,
+    baseWeight: 14,
+  },
+  PEEKER_FALSE_DISAPPEAR: {
+    intent: 'Disappearance',
+    minLevel: 2,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 32,
+    isLethalAttack: false,
+    blockNearObjective: false,
+    baseWeight: 17,
   },
   BEHIND_YOU: {
     intent: 'Disappearance',
     minLevel: 2,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 95,
+    cooldownSec: 48,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 13,
+    baseWeight: 15,
   },
   DISAPPEARING_FIGURE: {
     intent: 'Disappearance',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 50,
+    cooldownSec: 30,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 16,
+    baseWeight: 14,
   },
   THE_FLICKER: {
     intent: 'Disappearance',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 50,
+    cooldownSec: 30,
     isLethalAttack: false,
     blockNearObjective: false,
     baseWeight: 10,
@@ -128,82 +167,82 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
     intent: 'UnsettlingMovement',
     minLevel: 1,
     allowedStress: ['Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 48,
+    cooldownSec: 28,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 15,
+    baseWeight: 16,
   },
   CORNER_AMBUSH: {
     intent: 'SuddenAppearance',
     minLevel: 2,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 56,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 34,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 12,
+    baseWeight: 15,
   },
   CORNER_CROUCH: {
     intent: 'UnsettlingMovement',
     minLevel: 2,
     allowedStress: ['Alert', 'Nervous'],
-    cooldownSec: 56,
+    cooldownSec: 34,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 11,
+    baseWeight: 12,
   },
   FALSE_SAFE_ROOM: {
     intent: 'SuddenAppearance',
     minLevel: 3,
-    allowedStress: ['Alert', 'Nervous'],
-    cooldownSec: 75,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 52,
     isLethalAttack: false,
     blockNearObjective: false,
-    baseWeight: 10,
+    baseWeight: 11,
   },
   SUDDEN_CLOSE: {
     intent: 'SuddenAppearance',
-    minLevel: 3,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 70,
-    isLethalAttack: false,
-    blockNearObjective: true,
-    baseWeight: 8,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 26,
+    isLethalAttack: false, // Non-lethal close-up camera scare!
+    blockNearObjective: false,
+    baseWeight: 20,
   },
   THE_HEAD_TURN: {
     intent: 'Attack',
-    minLevel: 3,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 68,
+    minLevel: 2,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 40,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 10,
+    baseWeight: 13,
   },
   THE_HEAD_NOD: {
     intent: 'Attack',
     minLevel: 2,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 85,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 44,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 9,
+    baseWeight: 12,
   },
   CORRIDOR_CHARGE: {
     intent: 'Attack',
     minLevel: 2,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 72,
+    allowedStress: ['Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 40,
     isLethalAttack: true,
     blockNearObjective: true,
-    baseWeight: 9,
+    baseWeight: 13,
   },
   CHASE_INITIATION: {
     intent: 'UnsettlingMovement',
-    minLevel: 3,
-    allowedStress: ['Nervous', 'Panicked'],
-    cooldownSec: 68,
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 22,
     isLethalAttack: false,
-    blockNearObjective: true,
-    baseWeight: 10,
+    blockNearObjective: false,
+    baseWeight: 24,
   },
 };
 
@@ -213,6 +252,8 @@ export interface EncounterMemoryState {
   lastSightingTime: number;
   lastJumpscareTime: number;
   lastEncounterTime: number;
+  lastChaseTime: number;
+  metrics: EncounterMetrics;
 }
 
 export function createEncounterMemory(): EncounterMemoryState {
@@ -222,6 +263,14 @@ export function createEncounterMemory(): EncounterMemoryState {
     lastSightingTime: -999,
     lastJumpscareTime: -999,
     lastEncounterTime: -999,
+    lastChaseTime: -999,
+    metrics: {
+      distantSightings: 0,
+      cornerEncounters: 0,
+      chases: 0,
+      nonLethalJumpscares: 0,
+      lethalJumpscares: 0,
+    },
   };
 }
 
@@ -234,8 +283,8 @@ export function createEncounterMemory(): EncounterMemoryState {
  */
 export class DynamicHorrorDirector {
   private memory: EncounterMemoryState;
-  private ambientCueTimer = 10;
-  private lastDecisionReason = 'Exploring quietly';
+  private ambientCueTimer = 8;
+  private lastDecisionReason = 'Hunting quietly';
 
   constructor(sharedMemory?: EncounterMemoryState) {
     this.memory = sharedMemory ?? createEncounterMemory();
@@ -265,8 +314,29 @@ export class DynamicHorrorDirector {
     return this.memory.elapsedRunTime - this.memory.lastJumpscareTime;
   }
 
+  getTimeSinceLastChase(): number {
+    return this.memory.elapsedRunTime - this.memory.lastChaseTime;
+  }
+
   recordMonsterSighting(): void {
     this.memory.lastSightingTime = this.memory.elapsedRunTime;
+  }
+
+  recordSightingEncounter(): void {
+    this.memory.metrics.distantSightings++;
+  }
+
+  recordCornerEncounter(): void {
+    this.memory.metrics.cornerEncounters++;
+  }
+
+  recordChaseStart(): void {
+    this.memory.metrics.chases++;
+    this.memory.lastChaseTime = this.memory.elapsedRunTime;
+  }
+
+  recordNonLethalJumpscare(): void {
+    this.memory.metrics.nonLethalJumpscares++;
   }
 
   recordEncounterStart(type: ScareEventType): EncounterRecord {
@@ -279,22 +349,51 @@ export class DynamicHorrorDirector {
       jumpscareOccurred: false,
     };
     this.memory.records.push(rec);
-    if (this.memory.records.length > 24) {
+    if (this.memory.records.length > 32) {
       this.memory.records.shift();
     }
     this.memory.lastEncounterTime = this.memory.elapsedRunTime;
+
+    if (
+      type === 'DISTANT_SILHOUETTE' ||
+      type === 'DISTANT_OBSERVATION' ||
+      type === 'THE_OBSERVER' ||
+      type === 'PEEKER_DISTANT'
+    ) {
+      this.memory.metrics.distantSightings++;
+    }
+    if (
+      type === 'THE_PEEKER' ||
+      type === 'PEEKER_DISTANT' ||
+      type === 'PEEKER_MISSING_OBSERVER' ||
+      type === 'PEEKER_CORNER_CHARGE' ||
+      type === 'PEEKER_FALSE_DISAPPEAR' ||
+      type === 'CORNER_APPEARANCE' ||
+      type === 'CORNER_AMBUSH' ||
+      type === 'CORNER_CROUCH'
+    ) {
+      this.memory.metrics.cornerEncounters++;
+    }
+    if (type === 'SUDDEN_CLOSE') {
+      this.memory.metrics.nonLethalJumpscares++;
+      rec.isNonLethalCloseScare = true;
+    }
+    if (type === 'CHASE_INITIATION') {
+      rec.becameChase = true;
+    }
     return rec;
   }
 
   recordJumpscareOccurred(): void {
     this.memory.lastJumpscareTime = this.memory.elapsedRunTime;
+    this.memory.metrics.lethalJumpscares++;
     const latest = this.memory.records[this.memory.records.length - 1];
-    if (latest && this.memory.elapsedRunTime - latest.timestamp < 12) {
+    if (latest && this.memory.elapsedRunTime - latest.timestamp < 14) {
       latest.jumpscareOccurred = true;
     }
   }
 
-  getRecentEncounterCount(windowSec = 100): number {
+  getRecentEncounterCount(windowSec = 90): number {
     const cutoff = this.memory.elapsedRunTime - windowSec;
     let count = 0;
     for (let i = this.memory.records.length - 1; i >= 0; i--) {
@@ -324,25 +423,26 @@ export class DynamicHorrorDirector {
 
     const lvl = stress.level;
     if (lvl === 'Calm') {
-      this.ambientCueTimer = 17 + Math.random() * 11;
-      // Distant subtle building / environmental cue only
-      if (Math.random() < 0.45) {
+      this.ambientCueTimer = 14 + Math.random() * 9;
+      if (Math.random() < 0.55) {
         level.triggerLocalLightFailure(
           player.position.clone().addScaledVector(player.forward, 11),
-          0.65
+          0.75
         );
+      } else {
+        audio.playNearbyRoomSteps();
       }
       return false;
     }
 
     if (lvl === 'Alert') {
-      this.ambientCueTimer = 12 + Math.random() * 8;
+      this.ambientCueTimer = 10 + Math.random() * 6;
       const roll = Math.random();
       if (roll < 0.45) {
         audio.playNearbyRoomSteps();
         return true;
       } else if (roll < 0.78) {
-        flashlight.triggerEventFlicker(0.5, 0.52);
+        flashlight.triggerEventFlicker(0.55, 0.56);
         return true;
       } else {
         audio.playBehindWhisperCue();
@@ -351,43 +451,43 @@ export class DynamicHorrorDirector {
     }
 
     if (lvl === 'Nervous') {
-      this.ambientCueTimer = 9 + Math.random() * 6;
+      this.ambientCueTimer = 7.5 + Math.random() * 5.5;
       const roll = Math.random();
       if (roll < 0.36) {
         audio.playNearbyRoomSteps();
       } else if (roll < 0.68) {
         audio.playBehindWhisperCue();
-        flashlight.triggerEventFlicker(0.7, 0.68);
+        flashlight.triggerEventFlicker(0.75, 0.72);
       } else {
         level.triggerLocalLightFailure(
           player.position.clone().addScaledVector(player.forward, 6.5),
           0.95
         );
-        flashlight.triggerEventFlicker(0.6, 0.62);
+        flashlight.triggerEventFlicker(0.65, 0.65);
       }
       return true;
     }
 
-    // Panicked: sometimes withhold sound cleanly for eerie silence, otherwise environmental pressure
-    this.ambientCueTimer = 9 + Math.random() * 7;
-    if (Math.random() < 0.34) {
-      return false; // Intentional silence!
+    // Panicked: still keep eerie intermittent silence (~26%), otherwise strong environmental pressure
+    this.ambientCueTimer = 7.5 + Math.random() * 5.5;
+    if (Math.random() < 0.26) {
+      return false;
     }
     if (Math.random() < 0.5) {
       audio.playBehindWhisperCue();
-      flashlight.triggerEventFlicker(0.85, 0.78);
+      flashlight.triggerEventFlicker(0.9, 0.8);
     } else {
       audio.playNearbyRoomSteps();
       level.triggerLocalLightFailure(
         player.position.clone().addScaledVector(player.forward, 5.5),
-        1.1
+        1.15
       );
     }
     return true;
   }
 
   /**
-   * Selects the best encounter (or intentional quiet period) using rule weights,
+   * Selects the best encounter (or brief quiet breather) using rule weights,
    * player stress, encounter memory, darkness, and objective fairness.
    */
   selectEncounter(ctx: DirectorDecisionContext): EncounterDecision {
@@ -404,51 +504,53 @@ export class DynamicHorrorDirector {
 
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const sinceSighting = this.getTimeSinceLastSighting();
-    const recentScares = this.getRecentEncounterCount(105);
+    const sinceChase = this.getTimeSinceLastChase();
+    const recentScares = this.getRecentEncounterCount(90);
 
-    // Enforce breathing room after heavy scare clusters or a jumpscare
-    if (sinceJumpscare < 48) {
+    // Brief breathing room after a lethal jumpscare / retry
+    if (sinceJumpscare < 15) {
       this.lastDecisionReason = 'Quiet decompression after recent jumpscare';
       return {
         type: null,
         intent: 'Observation',
         shouldEnforceQuietPeriod: true,
-        quietDurationSec: 12,
+        quietDurationSec: 9,
         reason: this.lastDecisionReason,
       };
     }
 
-    if (recentScares >= 3) {
-      this.lastDecisionReason = 'Pacing breather after 3 recent encounters';
+    // Prevent back-to-back flood after 4 rapid encounters
+    if (recentScares >= 4) {
+      this.lastDecisionReason = 'Brief breather after 4 recent encounters';
       return {
         type: null,
         intent: 'Observation',
         shouldEnforceQuietPeriod: true,
-        quietDurationSec: 16,
+        quietDurationSec: 9,
         reason: this.lastDecisionReason,
       };
     }
 
-    // If Panicked right after a scare, ~38% chance to let silence hang instead of piling on
-    if (ctx.stress.level === 'Panicked' && recentScares >= 2 && Math.random() < 0.38) {
+    // While Panicked after multiple scares, keep occasional intentional silence (~20%)
+    if (ctx.stress.level === 'Panicked' && recentScares >= 2 && Math.random() < 0.2) {
       this.lastDecisionReason = 'Deliberate silence while player is Panicked';
       return {
         type: null,
         intent: 'Observation',
         shouldEnforceQuietPeriod: true,
-        quietDurationSec: 11,
+        quietDurationSec: 7,
         reason: this.lastDecisionReason,
       };
     }
 
     const last1 = this.memory.records[this.memory.records.length - 1]?.type ?? null;
     const last2 = this.memory.records[this.memory.records.length - 2]?.type ?? null;
-    const longDrySpell = sinceSighting > 50;
+    const longDrySpell = sinceSighting > 35;
+    const chaseDrySpell = sinceChase > 32;
     const allowAttacks =
       ctx.levelId >= 2 &&
-      sinceJumpscare >= 54 &&
+      sinceJumpscare >= 165 &&
       !ctx.stress.isNearObjective &&
-      !longDrySpell &&
       ctx.stress.level !== 'Calm';
 
     const scored: { type: ScareEventType; weight: number; intent: AnimationIntentCategory }[] = [];
@@ -469,45 +571,75 @@ export class DynamicHorrorDirector {
         continue;
       }
 
-      // Strict stress gating so Calm players never receive aggressive/high-stress scares
+      // Strict stress gating
       if (!rule.allowedStress.includes(ctx.stress.level)) continue;
 
       let w = rule.baseWeight;
 
-      // Stress-specific intelligence
+      // Stress-specific intelligence (all playstyles still get sightings, corner peeks & chases!)
       if (ctx.stress.level === 'Calm') {
-        if (rule.intent === 'Observation') w *= 1.85;
-        if (type === 'UNEXPECTED_CROSSING' || type === 'QUICK_CROSSING') w *= 1.25;
+        if (rule.intent === 'Observation' || type === 'PEEKER_MISSING_OBSERVER') w *= 1.6;
+        if (type === 'CHASE_INITIATION') w *= chaseDrySpell ? 1.8 : 1.1;
         if (rule.isLethalAttack) w = 0;
       } else if (ctx.stress.level === 'Alert') {
-        if (type === 'THE_PEEKER' || type === 'BEHIND_YOU' || type === 'THE_OBSERVER') w *= 1.55;
-        if (type === 'CORNER_APPEARANCE' || type === 'CORNER_CROUCH') w *= 1.3;
+        if (
+          type === 'THE_PEEKER' ||
+          type === 'PEEKER_MISSING_OBSERVER' ||
+          type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'THE_OBSERVER'
+        ) {
+          w *= 1.55;
+        }
+        if (type === 'CHASE_INITIATION' || type === 'SUDDEN_CLOSE') w *= 1.45;
       } else if (ctx.stress.level === 'Nervous') {
-        if (rule.intent === 'Disappearance' || type === 'THE_HEAD_TURN') w *= 1.5;
-        if (type === 'UNEXPECTED_CROSSING' || type === 'CHASE_INITIATION') w *= 1.35;
-        if (ctx.stress.postScareErratic && type === 'DISAPPEARING_FIGURE') w *= 1.4;
+        if (
+          type === 'CHASE_INITIATION' ||
+          type === 'SUDDEN_CLOSE' ||
+          type === 'PEEKER_FALSE_DISAPPEAR' ||
+          type === 'PEEKER_CORNER_CHARGE'
+        ) {
+          w *= 1.55;
+        }
+        if (type === 'THE_HEAD_TURN' || type === 'CORRIDOR_CHARGE') w *= 1.3;
+        if (ctx.stress.postScareErratic && type === 'DISAPPEARING_FIGURE') w *= 1.2;
       } else if (ctx.stress.level === 'Panicked') {
-        // High stress favors tension & unsettling stares/vanishes, only occasionally fast charge
-        if (rule.intent === 'Observation' || rule.intent === 'Disappearance') w *= 1.45;
-        if (type === 'CORNER_APPEARANCE') w *= 1.35;
-        if (rule.isLethalAttack) w *= 0.85; // Keep fast charges rare even when panicked
+        if (
+          type === 'CHASE_INITIATION' ||
+          type === 'SUDDEN_CLOSE' ||
+          type === 'CORNER_APPEARANCE' ||
+          type === 'PEEKER_FALSE_DISAPPEAR'
+        ) {
+          w *= 1.55;
+        }
+        if (rule.isLethalAttack) w *= 0.75;
       }
 
-      // History & behavior context modifiers
-      if (longDrySpell && rule.intent === 'Observation') {
-        w *= 2.1;
+      // Context & balancing adjustments (~1-2 lethal encounters target across a full run)
+      if (rule.isLethalAttack) {
+        if (this.memory.metrics.lethalJumpscares === 0 && ctx.levelId >= 3) {
+          w *= 1.4;
+        } else if (this.memory.metrics.lethalJumpscares >= 2) {
+          w *= 0.35;
+        }
       }
-      if (ctx.isDark && (rule.intent === 'Disappearance' || type === 'CORNER_APPEARANCE')) {
-        w *= 1.45;
+
+      if (chaseDrySpell && type === 'CHASE_INITIATION') {
+        w *= 2.2;
+      }
+      if (longDrySpell && rule.intent === 'Observation') {
+        w *= 1.75;
+      }
+      if (ctx.isDark && (type === 'CORNER_APPEARANCE' || type === 'SUDDEN_CLOSE' || type === 'PEEKER_FALSE_DISAPPEAR')) {
+        w *= 1.4;
       }
       if ((ctx.player.behaviorSignals?.lookBehinds ?? 0) >= 1.5 && type === 'BEHIND_YOU') {
         w *= 1.5;
       }
-      if (ctx.stress.isStillLong && (type === 'THE_PEEKER' || type === 'THE_OBSERVER')) {
-        w *= 1.45;
+      if (ctx.stress.isStillLong && (type === 'THE_PEEKER' || type === 'THE_OBSERVER' || type === 'CHASE_INITIATION')) {
+        w *= 1.4;
       }
       if (type === last2) {
-        w *= 0.35;
+        w *= 0.45;
       }
 
       if (w > 0.1) {
@@ -526,7 +658,6 @@ export class DynamicHorrorDirector {
       };
     }
 
-    // Weighted random pick among qualified rule-approved candidates
     const total = scored.reduce((sum, s) => sum + s.weight, 0);
     let r = Math.random() * total;
     let chosen = scored[0];
@@ -549,31 +680,125 @@ export class DynamicHorrorDirector {
   }
 
   /**
-   * Determines whether THE_OBSERVER is allowed to initiate an attack charge
-   * or should stay non-lethal (vanish / corner reposition) based on stress & history.
+   * Context-aware decision for distant corridor sightings so seeing the monster
+   * frequently escalates into a hunt, slow approach, or corner trap rather than vanishing.
+   */
+  chooseDistantSightingOutcome(
+    stress: StressSnapshot,
+    levelId: number
+  ): DistantSightingOutcome {
+    const sinceChase = this.getTimeSinceLastChase();
+    const sinceJumpscare = this.getTimeSinceLastJumpscare();
+    const canFastRunAtPlayer =
+      levelId >= 2 &&
+      sinceJumpscare >= 95 &&
+      !stress.isNearObjective &&
+      stress.level !== 'Calm';
+
+    const options: { outcome: DistantSightingOutcome; weight: number }[] = [
+      {
+        outcome: 'observe_then_chase',
+        weight: sinceChase > 28 ? 30 : 20,
+      },
+      {
+        outcome: 'slow_stalk_approach',
+        weight: stress.level === 'Calm' || levelId <= 2 ? 24 : 16,
+      },
+      {
+        outcome: 'peek_another_corridor',
+        weight: 18,
+      },
+      {
+        outcome: 'run_around_corner',
+        weight: levelId >= 2 ? 16 : 12,
+      },
+      {
+        outcome: 'flicker_corner_reappear',
+        weight: stress.isDark ? 16 : 11,
+      },
+      {
+        outcome: 'run_at_player',
+        weight: canFastRunAtPlayer
+          ? stress.level === 'Panicked' || stress.level === 'Nervous'
+            ? 20
+            : 12
+          : 0,
+      },
+    ];
+
+    const total = options.reduce((s, o) => s + o.weight, 0);
+    let r = Math.random() * total;
+    for (const o of options) {
+      r -= o.weight;
+      if (r <= 0) return o.outcome;
+    }
+    return 'observe_then_chase';
+  }
+
+  chooseChaseStyle(stress: StressSnapshot, levelId: number): ChaseStyle {
+    const r = Math.random();
+    if (stress.level === 'Calm') {
+      return r < 0.35
+        ? 'SILENT_PURSUIT'
+        : r < 0.72
+        ? 'LONG_CORRIDOR_HUNT'
+        : 'CORNER_AMBUSH';
+    }
+    if (levelId >= 3 && stress.level !== 'Alert') {
+      if (r < 0.25) return 'DIRECT_CHARGE';
+      if (r < 0.54) return 'LONG_CORRIDOR_HUNT';
+      if (r < 0.74) return 'CORNER_AMBUSH';
+      if (r < 0.88) return 'SILENT_PURSUIT';
+      return 'FAKE_ESCAPE';
+    }
+    if (r < 0.2) return 'DIRECT_CHARGE';
+    if (r < 0.52) return 'LONG_CORRIDOR_HUNT';
+    if (r < 0.74) return 'CORNER_AMBUSH';
+    if (r < 0.9) return 'SILENT_PURSUIT';
+    return 'FAKE_ESCAPE';
+  }
+
+  /**
+   * Keeps lethal encounters balanced around ~1-2 per full playthrough without
+   * scripting forced deaths: after a recent death or 2+ deaths in a run, normal
+   * AI chase touches can resolve as non-lethal close-up scares instead.
+   */
+  shouldConvertChaseCatchToNonLethal(levelId: number): boolean {
+    if (levelId <= 1) return true;
+    const sinceJumpscare = this.getTimeSinceLastJumpscare();
+    if (sinceJumpscare < 175) return true;
+    if (this.memory.metrics.lethalJumpscares >= 2) {
+      return Math.random() < 0.92;
+    }
+    return false;
+  }
+
+  /**
+   * Determines THE_OBSERVER follow-up (chase, corner ambush, slow stalk, or charge).
    */
   chooseObserverOutcome(
     stress: StressSnapshot,
     levelId: number
-  ): 'vanish' | 'corner' | 'charge' {
+  ): 'vanish' | 'corner' | 'charge' | 'chase' {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const canAttack =
       levelId >= 2 &&
-      sinceJumpscare >= 54 &&
+      sinceJumpscare >= 165 &&
+      this.memory.metrics.lethalJumpscares < 2 &&
       !stress.isNearObjective &&
-      (stress.level === 'Nervous' || stress.level === 'Panicked');
+      stress.level !== 'Calm';
 
-    if (!canAttack) {
-      return Math.random() < 0.48 ? 'vanish' : 'corner';
-    }
     const r = Math.random();
-    return r < 0.36 ? 'vanish' : r < 0.72 ? 'corner' : 'charge';
+    if (!canAttack) {
+      return r < 0.48 ? 'chase' : r < 0.85 ? 'corner' : 'vanish';
+    }
+    return r < 0.35 ? 'chase' : r < 0.62 ? 'charge' : r < 0.88 ? 'corner' : 'vanish';
   }
 
   getCooldownFor(type: ScareEventType, stress: StressSnapshot): number {
-    const base = ENCOUNTER_RULES[type]?.cooldownSec ?? 50;
-    if (stress.level === 'Calm') return base * 1.15;
-    if (stress.level === 'Panicked') return base * 1.05;
+    const base = ENCOUNTER_RULES[type]?.cooldownSec ?? 32;
+    if (stress.level === 'Calm') return base * 1.1;
+    if (stress.level === 'Panicked') return base * 0.95;
     return base;
   }
 
@@ -586,7 +811,7 @@ export class DynamicHorrorDirector {
     unpredictability: number
   ): 'IDLE' | 'HEAD_TILT' | 'DANCE' | 'STARE' {
     if (stress.level === 'Calm') {
-      if (distance > 11 && Math.random() < 0.55 + unpredictability * 0.2) return 'DANCE';
+      if (distance > 11 && Math.random() < 0.52 + unpredictability * 0.2) return 'DANCE';
       return Math.random() < 0.5 ? 'IDLE' : 'HEAD_TILT';
     }
     if (stress.level === 'Alert') {

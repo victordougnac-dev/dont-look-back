@@ -61,6 +61,7 @@ export class GreenEntityAnimator {
   private customJawOverride: number | null = null;
   private customHeadTilt: number | null = null;
   private customHeadPitch: number | null = null;
+  private customPeekLean: number | null = null;
 
   private headTiltTimer = 1.6;
   private headTiltTarget = 0;
@@ -105,6 +106,10 @@ export class GreenEntityAnimator {
 
   setCustomHeadPitch(pitchRad: number | null): void {
     this.customHeadPitch = pitchRad;
+  }
+
+  setCustomPeekLean(leanRad: number | null): void {
+    this.customPeekLean = leanRad === null ? null : THREE.MathUtils.clamp(leanRad, -0.65, 0.65);
   }
 
   setState(next: EntityAnimState, freezeCurrentPose = false): void {
@@ -159,6 +164,9 @@ export class GreenEntityAnimator {
       this.customHeadTilt = null;
       this.customHeadPitch = null;
       this.customJawOverride = null;
+      if (next !== 'HEAD_TILT') {
+        this.customPeekLean = null;
+      }
     }
 
     if (next !== 'DANCE') {
@@ -178,6 +186,8 @@ export class GreenEntityAnimator {
     this.danceTempo = 1.0;
     this.customJawOverride = null;
     this.customHeadTilt = null;
+    this.customHeadPitch = null;
+    this.customPeekLean = null;
     this.model.setOpacity(1);
   }
 
@@ -303,6 +313,13 @@ export class GreenEntityAnimator {
         neckRotZ = side * 0.24;
         headRotZ = side * 0.34;
         headRotX = -0.08;
+        if (this.customPeekLean !== null) {
+          pelvisX = -this.customPeekLean * 0.24;
+          spineRotZ = this.customPeekLean * 0.58;
+          chestRotZ = this.customPeekLean * 0.52;
+          neckRotZ = this.customPeekLean * 0.26;
+          headRotZ = -this.customPeekLean * 0.22;
+        }
 
         lShoulderZ = -0.27;
         rShoulderZ = 0.27;
@@ -358,6 +375,11 @@ export class GreenEntityAnimator {
         } else {
           pelvisY = 1.11 + breath;
           spineRotX = 0.06;
+          if (this.customPeekLean !== null) {
+            pelvisX = -this.customPeekLean * 0.25;
+            spineRotZ = this.customPeekLean * 0.6;
+            chestRotZ = this.customPeekLean * 0.52;
+          }
           lShoulderZ = -0.29;
           rShoulderZ = 0.27;
           lElbowX = -0.34;
@@ -381,6 +403,9 @@ export class GreenEntityAnimator {
         if (this.customHeadTilt !== null) {
           neckRotZ = this.customHeadTilt * 0.42;
           headRotZ = this.customHeadTilt * 0.65;
+        } else if (this.customPeekLean !== null) {
+          neckRotZ = this.customPeekLean * 0.22;
+          headRotZ = -this.customPeekLean * 0.18;
         } else if (this.stateTime > 1.4 && Math.abs(nodPitch) < 0.02) {
           headRotZ = Math.sin((this.stateTime - 1.4) * 1.4) * 0.22;
         }
