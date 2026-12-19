@@ -416,8 +416,11 @@ export class GreenEntityAnimator {
       }
 
       case 'DANCE': {
-        // High-responsiveness full-body groove synced to AudioEngine's ~109 BPM beat (0.55s/beat)
-        blendSpeed = 7.5 + 8.5 * this.danceTempo;
+        // Synced to the uploaded Dame Tu Cosita video/screenshot moves (~109 BPM):
+        // Phrase A: Raised wavy arms at shoulder height (download_2.webp)
+        // Phrase B: Sideways hip-thrust lean-back with palm-up trailing arm & camera-locked head (232023.png / download.webp)
+        // Phrase C: High-knee step bounce with lowered arms (232008.png)
+        blendSpeed = 8.0 + 8.5 * this.danceTempo;
         const prevDanceTime = this.danceTime;
         this.danceTime += clampedDt * this.danceTempo;
         const cycle = 8.8; // 16 beats
@@ -428,60 +431,60 @@ export class GreenEntityAnimator {
         }
 
         const beat = this.danceTime * ((Math.PI * 2) / 0.55); // 1 cycle per beat
-        const halfBeat = beat * 0.5; // 1 full L<->R sway per 2 beats
+        const halfBeat = beat * 0.5;
         const quarterBeat = beat * 0.25;
 
-        // Smooth overlapping phrase envelopes (continuous flow, never stops/snaps)
-        const wSweep = smoothstep(0.26, 0.36, u) * (1 - smoothstep(0.60, 0.70, u));
-        const wPop = smoothstep(0.60, 0.70, u) * (1 - smoothstep(0.88, 0.98, u));
-        const wBase = Math.max(0, 1 - wSweep - wPop);
-        const varSign = this.danceVariation === 1 ? -1 : 1;
+        const wSide = smoothstep(0.24, 0.34, u) * (1 - smoothstep(0.62, 0.72, u));
+        const wKnee = smoothstep(0.62, 0.72, u) * (1 - smoothstep(0.90, 0.98, u));
+        const wHands = Math.max(0, 1 - wSide - wKnee);
+        const sideSign = this.danceVariation === 1 ? -1 : 1;
 
-        // Continuous rhythmic knee bounce & side-to-side hip weight shift
-        const bounce = 0.5 - 0.5 * Math.cos(beat); // 0..1 crisp groove on every beat
-        const weight = Math.sin(halfBeat); // -1 (left leg) .. +1 (right leg)
+        const bounce = 0.5 - 0.5 * Math.cos(beat);
+        const weight = Math.sin(halfBeat);
         const leftLoad = 0.5 * (1 - weight);
         const rightLoad = 0.5 * (1 + weight);
 
-        // Pelvis: clear lateral sway, hip pop tilt, and rhythmic twist
-        pelvisX = weight * (0.115 + wSweep * 0.035);
-        pelvisRotZ = -weight * (0.14 + wSweep * 0.04) + Math.sin(beat) * 0.04;
-        pelvisRotY = Math.cos(halfBeat) * (0.20 + wSweep * 0.06);
+        // Pelvis & torso: big sideways twist + hip-thrust lean-back in Phrase B, rhythmic sway in A & C
+        const twistB = sideSign * (0.58 + Math.sin(beat) * 0.08);
+        pelvisX = weight * (0.11 + wSide * 0.04);
+        pelvisRotZ = -weight * (0.14 + wSide * 0.05) + Math.sin(beat) * 0.04;
+        pelvisRotY = wHands * Math.cos(halfBeat) * 0.22 + wSide * twistB + wKnee * Math.cos(halfBeat) * 0.32;
 
-        // Spine & Chest: clear counter-rotation against hips + upbeat chest pump
-        spineRotZ = weight * 0.115;
-        chestRotZ = weight * 0.095;
-        chestRotY = -pelvisRotY * 0.9;
-        spineRotX = 0.05 + bounce * 0.10;
-        chestRotX = 0.04 + bounce * 0.09;
+        spineRotZ = weight * 0.1;
+        chestRotZ = weight * 0.09;
+        chestRotY = wHands * (-pelvisRotY * 0.85) + wSide * (-twistB * 0.18) + wKnee * (-pelvisRotY * 0.45);
+        // Lean torso back slightly for the iconic hip-thrust curve (232023.png)
+        spineRotX = wHands * (0.04 + bounce * 0.08) + wSide * (-0.14 + bounce * 0.08) + wKnee * (0.05 + bounce * 0.08);
+        chestRotX = wHands * (0.04 + bounce * 0.07) + wSide * (-0.08 + bounce * 0.06) + wKnee * (0.04 + bounce * 0.07);
 
-        // Playful rhythmic head bob & groove (keeps cheerful mood until horror freeze!)
-        neckRotX = -0.04 - bounce * 0.03;
-        neckRotZ = weight * 0.05;
-        headRotX = -0.04 + bounce * 0.095;
-        headRotZ = weight * 0.11 + Math.sin(halfBeat + 0.45) * 0.06;
-        headRotY = -chestRotY * 0.36 + Math.sin(quarterBeat) * 0.10;
+        // Counter-rotate neck & head so his grinning face ALWAYS locks toward the camera!
+        const totalBodyYaw = pelvisRotY + chestRotY;
+        neckRotY = -totalBodyYaw * 0.58;
+        headRotY = -totalBodyYaw * 0.42 + wHands * Math.sin(quarterBeat) * 0.08;
+        neckRotX = -0.04 - spineRotX * 0.45;
+        neckRotZ = weight * 0.04;
+        headRotX = -0.04 - chestRotX * 0.45 + bounce * 0.06;
+        headRotZ = weight * 0.08 + Math.sin(halfBeat + 0.4) * 0.05;
 
-        // Legs: alternating knee bends, weight transfer, and floor-locked planted soles
-        const baseBend = 0.34 + bounce * 0.24;
-        const stepOffL = Math.max(0, weight) * (0.15 + bounce * 0.08);
-        const stepOffR = Math.max(0, -weight) * (0.15 + bounce * 0.08);
+        // Legs: Phrase A/B deep bent-knee groove, Phrase C high-knee alternating step (232008.png)
+        const baseBend = 0.34 + bounce * 0.24 + wSide * 0.14;
+        const stepOffL = Math.max(0, weight) * (0.14 + bounce * 0.08) + wKnee * Math.max(0, weight) * 0.48;
+        const stepOffR = Math.max(0, -weight) * (0.14 + bounce * 0.08) + wKnee * Math.max(0, -weight) * 0.48;
 
         lHipX = -(baseBend + stepOffL);
-        lHipZ = -0.15 - weight * 0.085;
-        lHipY = -0.06 + weight * 0.09;
-        lKneeX = baseBend * 2.0 + stepOffL * 1.85;
-        lAnkleX = -(baseBend + stepOffL * 0.65);
+        lHipZ = -0.15 - weight * 0.08;
+        lHipY = -0.06 + weight * 0.08;
+        lKneeX = baseBend * 2.0 + stepOffL * 1.95;
+        lAnkleX = -(baseBend + stepOffL * 0.55);
         lAnkleZ = -(pelvisRotZ + lHipZ) * leftLoad;
 
         rHipX = -(baseBend + stepOffR);
-        rHipZ = 0.15 - weight * 0.085;
-        rHipY = 0.06 + weight * 0.09;
-        rKneeX = baseBend * 2.0 + stepOffR * 1.85;
-        rAnkleX = -(baseBend + stepOffR * 0.65);
+        rHipZ = 0.15 - weight * 0.08;
+        rHipY = 0.06 + weight * 0.08;
+        rKneeX = baseBend * 2.0 + stepOffR * 1.95;
+        rAnkleX = -(baseBend + stepOffR * 0.55);
         rAnkleZ = -(pelvisRotZ + rHipZ) * rightLoad;
 
-        // Compute pelvisY analytically from the weight-bearing leg so planted foot stays flush on y=0
         const stanceHipX = weight >= 0 ? rHipX : lHipX;
         const stanceKneeX = weight >= 0 ? rKneeX : lKneeX;
         const stanceHipZ = weight >= 0 ? rHipZ : lHipZ;
@@ -489,59 +492,56 @@ export class GreenEntityAnimator {
           0.62 * Math.cos(stanceHipX) + 0.63 * Math.cos(stanceHipX + stanceKneeX);
         pelvisY = 0.064 + legDrop * Math.cos(pelvisRotZ + stanceHipZ * 0.45);
 
-        // Arms: 3 smoothly blended playful alien dance phrases (lively chest-level groove, always outside torso & below face)
-        const pumpL = Math.sin(beat);
-        const pumpR = Math.sin(beat + 2.25);
+        // Phrase A: Raised hands at shoulder/head height waving side-to-side (download_2.webp)
+        const wave = Math.sin(beat);
+        const aLShX = -0.82 + wave * 0.16;
+        const aLShY = -0.22;
+        const aLShZ = -0.68 - bounce * 0.12;
+        const aLElbX = -1.28 - wave * 0.18;
 
-        // Phrase A: Energetic bouncy forearm pump
-        const aLShX = -0.58 + pumpL * 0.24;
-        const aLShY = -0.26 - pumpL * 0.1;
-        const aLShZ = -0.54 - Math.abs(weight) * 0.1;
-        const aLElbX = -1.08 - bounce * 0.2 + pumpL * 0.14;
+        const aRShX = -0.82 - wave * 0.16;
+        const aRShY = 0.22;
+        const aRShZ = 0.68 + bounce * 0.12;
+        const aRElbX = -1.28 + wave * 0.18;
 
-        const aRShX = -0.58 - pumpR * 0.24;
-        const aRShY = 0.26 + pumpR * 0.1;
-        const aRShZ = 0.54 + Math.abs(weight) * 0.1;
-        const aRElbX = -1.08 - bounce * 0.2 - pumpR * 0.14;
+        // Phrase B: Sideways hip-thrust with low 90-degree bent palm-up arm (232023.png / download.webp)
+        const bLShX = 0.18 + Math.sin(beat) * 0.12;
+        const bLShY = -0.18;
+        const bLShZ = -0.44;
+        const bLElbX = -1.28 + bounce * 0.14;
 
-        // Phrase B: Big swaying sweep synced with weight transfer (arms held wide outside)
-        const bLShX = -0.54 - weight * 0.26 + Math.sin(beat) * 0.12;
-        const bLShY = -0.32;
-        const bLShZ = -0.52 - Math.max(0, -weight) * 0.26;
-        const bLElbX = -1.02 + weight * 0.18;
+        const bRShX = 0.24 - Math.sin(beat) * 0.12;
+        const bRShY = 0.22;
+        const bRShZ = 0.42;
+        const bRElbX = -0.92 + bounce * 0.14;
 
-        const bRShX = -0.54 + weight * 0.26 - Math.sin(beat) * 0.12;
-        const bRShY = 0.32;
-        const bRShZ = 0.52 + Math.max(0, weight) * 0.26;
-        const bRElbX = -1.02 - weight * 0.18;
+        // Phrase C: Arms dropped low outside hips during high-knee step (232008.png)
+        const cLShX = 0.22 + weight * 0.18;
+        const cLShY = -0.14;
+        const cLShZ = -0.36;
+        const cLElbX = -0.62 + bounce * 0.14;
 
-        // Phrase C: Syncopated double-pump shoulder groove
-        const dbl = Math.sin(beat * 2);
-        const cLShX = -0.62 + varSign * 0.14 + dbl * 0.18;
-        const cLShY = -0.28;
-        const cLShZ = -0.60 - bounce * 0.14;
-        const cLElbX = -1.16 + dbl * 0.2;
+        const cRShX = 0.22 - weight * 0.18;
+        const cRShY = 0.14;
+        const cRShZ = 0.36;
+        const cRElbX = -0.62 + bounce * 0.14;
 
-        const cRShX = -0.62 - varSign * 0.14 - dbl * 0.18;
-        const cRShY = 0.28;
-        const cRShZ = 0.60 + bounce * 0.14;
-        const cRElbX = -1.16 - dbl * 0.2;
+        lShoulderX = wHands * aLShX + wSide * bLShX + wKnee * cLShX;
+        lShoulderY = wHands * aLShY + wSide * bLShY + wKnee * cLShY;
+        lShoulderZ = wHands * aLShZ + wSide * bLShZ + wKnee * cLShZ;
+        lElbowX = wHands * aLElbX + wSide * bLElbX + wKnee * cLElbX;
+        lWristX = wHands * (Math.sin(beat + 0.5) * 0.26) + wSide * (-0.95) + wKnee * (-0.75);
+        lWristZ = wHands * (Math.cos(halfBeat) * 0.22);
 
-        lShoulderX = wBase * aLShX + wSweep * bLShX + wPop * cLShX;
-        lShoulderY = wBase * aLShY + wSweep * bLShY + wPop * cLShY;
-        lShoulderZ = wBase * aLShZ + wSweep * bLShZ + wPop * cLShZ;
-        lElbowX = wBase * aLElbX + wSweep * bLElbX + wPop * cLElbX;
-        lWristX = Math.sin(beat + 0.5) * 0.26;
-        lWristZ = Math.cos(halfBeat) * 0.22;
+        rShoulderX = wHands * aRShX + wSide * bRShX + wKnee * cRShX;
+        rShoulderY = wHands * aRShY + wSide * bRShY + wKnee * cRShY;
+        rShoulderZ = wHands * aRShZ + wSide * bRShZ + wKnee * cRShZ;
+        rElbowX = wHands * aRElbX + wSide * bRElbX + wKnee * cRElbX;
+        rWristX = wHands * (-Math.sin(beat + 0.5) * 0.26) + wSide * (-0.95) + wKnee * (-0.75);
+        rWristZ = wHands * (-Math.cos(halfBeat) * 0.22);
 
-        rShoulderX = wBase * aRShX + wSweep * bRShX + wPop * cRShX;
-        rShoulderY = wBase * aRShY + wSweep * bRShY + wPop * cRShY;
-        rShoulderZ = wBase * aRShZ + wSweep * bRShZ + wPop * cRShZ;
-        rElbowX = wBase * aRElbX + wSweep * bRElbX + wPop * cRElbX;
-        rWristX = -Math.sin(beat + 0.5) * 0.26;
-        rWristZ = -Math.cos(halfBeat) * 0.22;
-
-        jawTarget = 0.18 + bounce * 0.08;
+        // Open cheerful D-smile while dancing (teeth stay hidden at horrorMorph=0)
+        jawTarget = 0.26 + bounce * 0.12;
         break;
       }
 

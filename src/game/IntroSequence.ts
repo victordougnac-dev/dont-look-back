@@ -159,8 +159,9 @@ export class IntroSequence {
     this.corridorEndLight.position.set(0, 3.05, -23.0);
     this.scene.add(this.corridorEndLight);
 
-    // Complete Green Entity visible in wide liminal shot
+    // Complete Green Entity visible in wide liminal shot (starts in friendly original look)
     this.entityModel = new GreenEntityModel(quality);
+    this.entityModel.setHorrorMorph(0);
     this.entityModel.rig.root.position.set(0, 0, -12.4);
     this.entityModel.rig.root.rotation.y = 0;
     this.entityModel.setOpacity(1);
@@ -289,6 +290,11 @@ export class IntroSequence {
       this.flashEl.style.opacity = '0';
       this.entityModel.rig.root.visible = true;
 
+      this.entityModel.setHorrorMorph(0);
+      this.farLight.color.setHex(0xe8eec6);
+      this.farLight.intensity = 6.2;
+      this.farLight.position.set(0, 2.75, -10.8);
+
       // Smoothly pre-angle body slightly during slowdown so there is zero snap at t=10.2s
       const turnPrep = THREE.MathUtils.clamp((t - 8.2) / 2.0, 0, 1);
       const turnEase = turnPrep * turnPrep * (3 - 2 * turnPrep);
@@ -308,7 +314,7 @@ export class IntroSequence {
         this.audio.updateIntroAudio('dance', dt, distToCam, tempo);
       }
     }
-    // PART 2 (10.2 -> 13.4s): Camera locked still; creature stops, tilts head & widens jaw toward camera
+    // PART 2 (10.2 -> 13.4s): Camera locked still; creature rotates face toward camera, mouth grows HUGE & turns terrifying
     else if (t < 13.4) {
       const p = (t - 10.2) / 3.2;
       this.blackEl.style.opacity = '0';
@@ -323,14 +329,22 @@ export class IntroSequence {
       const headTurnT = 1 - Math.pow(1 - Math.min(1, p / 0.48), 2.2);
       this.animator.setStareTargetAngle(0.24 * headTurnT, 0);
 
-      // Coordinated unnatural head tilt & smooth anatomical jaw widening
+      // Smoothly transform into terrifying horror version as the face rotates toward the viewer
+      const morphT = Math.min(1, Math.max(0, (p - 0.08) / 0.62));
+      const morphEase = morphT * morphT * (3 - 2 * morphT);
+      this.entityModel.setHorrorMorph(morphEase);
+
+      this.farLight.color.setHex(0xe8eec6).lerp(new THREE.Color(0x9fb88a), morphEase);
+      this.farLight.intensity = THREE.MathUtils.lerp(6.2, 4.7, morphEase);
+
+      // Coordinated unnatural head tilt & massive jaw/mouth expansion
       const tiltT = Math.min(1, Math.max(0, (p - 0.12) / 0.55));
       const tiltEase = tiltT * tiltT * (3 - 2 * tiltT);
       this.animator.setCustomHeadTilt(THREE.MathUtils.lerp(0, -0.36, tiltEase));
 
-      const jawT = Math.min(1, Math.max(0, (p - 0.18) / 0.52));
+      const jawT = Math.min(1, Math.max(0, (p - 0.12) / 0.55));
       const jawEase = jawT * jawT * (3 - 2 * jawT);
-      this.animator.setCustomJaw(THREE.MathUtils.lerp(0.04, 0.86, jawEase));
+      this.animator.setCustomJaw(THREE.MathUtils.lerp(0.24, 1.0, jawEase));
 
       this.audio.updateIntroAudio(
         'face_change',
@@ -390,12 +404,13 @@ export class IntroSequence {
           this.blackEl.style.opacity = '0';
           this.flashEl.style.opacity = '0';
 
+          this.entityModel.setHorrorMorph(1);
           this.entityModel.rig.root.visible = true;
           this.entityModel.rig.root.position.set(0, 0, -23.5);
           this.entityModel.rig.root.rotation.y = 0;
           this.animator.setStareTargetAngle(0, 0);
           this.animator.setCustomHeadTilt(0);
-          this.animator.setCustomJaw(0.06);
+          this.animator.setCustomJaw(0.18);
           this.animator.setState('STARE', false);
 
           this.camera.fov = 56;

@@ -219,20 +219,32 @@ export class GreenEntityModel {
   private tempLocal = new THREE.Vector3();
   private eyeQuat = new THREE.Quaternion();
   private currentOpacity = 1;
+  private horrorMorph = 1;
+  private lastJawAmount = 0;
+  private quality: GraphicsQuality;
+
   private catchlightMat: THREE.MeshBasicMaterial;
+  private horrorEyeOverlayMat: THREE.MeshStandardMaterial;
+  private faceMaterial: THREE.MeshStandardMaterial;
+  private darkSocketMat: THREE.MeshStandardMaterial;
+  private innerMouthBackdrop: THREE.Mesh;
+  private upperTeethGroup: THREE.Group;
+  private lowerTeethGroup: THREE.Group;
 
   constructor(quality: GraphicsQuality = 'medium') {
+    this.quality = quality;
     const segs = quality === 'low' ? 6 : 9;
     const skinTex = ProceduralTextures.getEntitySkin();
     const skinBump = quality !== 'low' ? ProceduralTextures.getEntityBump() : null;
     const faceTex = ProceduralTextures.getEntityFaceSkin();
     const faceBump = quality !== 'low' ? ProceduralTextures.getEntityFaceBump() : null;
-    const eyeTex = ProceduralTextures.getEntityEyeTexture();
+    const friendlyEyeTex = ProceduralTextures.getEntityFriendlyEyeTexture();
+    const horrorEyeTex = ProceduralTextures.getEntityEyeTexture();
 
     const skinMaterial = new THREE.MeshStandardMaterial({
       map: skinTex,
       bumpMap: skinBump,
-      bumpScale: quality !== 'low' ? 0.036 : 0,
+      bumpScale: quality !== 'low' ? 0.038 : 0,
       color: new THREE.Color(0x9ae44e),
       roughness: 0.44,
       metalness: 0.04,
@@ -241,27 +253,43 @@ export class GreenEntityModel {
     const faceMaterial = new THREE.MeshStandardMaterial({
       map: faceTex,
       bumpMap: faceBump,
-      bumpScale: quality !== 'low' ? 0.042 : 0,
+      bumpScale: quality !== 'low' ? 0.044 : 0,
       color: new THREE.Color(0x9ee852),
       roughness: 0.42,
       metalness: 0.04,
     });
+    this.faceMaterial = faceMaterial;
 
     const darkSocketMat = new THREE.MeshStandardMaterial({
       color: 0x0b1406,
       roughness: 0.72,
       metalness: 0.02,
     });
+    this.darkSocketMat = darkSocketMat;
 
-    // Huge staring bloodshot horror eye material matching the reference's huge eye silhouette
+    // Clean original white/blue-black eyes (morph = 0)
     const eyeMat = new THREE.MeshStandardMaterial({
-      map: eyeTex,
+      map: friendlyEyeTex,
       color: 0xffffff,
       roughness: 0.04,
       metalness: 0.12,
       emissive: 0x161410,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.2,
     });
+
+    // Bloodshot veined horror eye shell crossfaded in via horrorMorph (0 -> 1)
+    const horrorEyeOverlayMat = new THREE.MeshStandardMaterial({
+      map: horrorEyeTex,
+      color: 0xffffff,
+      roughness: 0.04,
+      metalness: 0.12,
+      emissive: 0x18120e,
+      emissiveIntensity: 0.22,
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+    });
+    this.horrorEyeOverlayMat = horrorEyeOverlayMat;
 
     const catchlightMat = new THREE.MeshBasicMaterial({
       color: 0xe6f0df,
@@ -285,6 +313,7 @@ export class GreenEntityModel {
       faceMaterial,
       darkSocketMat,
       eyeMat,
+      horrorEyeOverlayMat,
       catchlightMat,
       mouthVoidMat,
       toothMat,
@@ -359,7 +388,7 @@ export class GreenEntityModel {
     skullMesh.position.set(0, 0.105, 0);
     head.add(skullMesh);
 
-    // Solid pitch-black inner oral vault recessed STRICTLY BEHIND the dental arc (z_max = 0.086 < 0.104 teeth)
+    // Solid pitch-black inner oral vault recessed behind teeth (scales wider/taller during horror morph)
     const innerMouthBackdrop = new THREE.Mesh(
       new THREE.SphereGeometry(0.11, 16, 12),
       mouthVoidMat
@@ -367,12 +396,13 @@ export class GreenEntityModel {
     innerMouthBackdrop.scale.set(0.88, 0.72, 0.56);
     innerMouthBackdrop.position.set(0, 0.044, 0.025);
     head.add(innerMouthBackdrop);
+    this.innerMouthBackdrop = innerMouthBackdrop;
 
     const browPivot = new THREE.Group();
     browPivot.position.set(0, 0.195, 0.155);
     head.add(browPivot);
 
-    // Huge staring bloodshot eyes with dilated black pupils matching the reference photo's iconic silhouette
+    // Huge eyes crossfading smoothly from friendly white/blue-black (morph=0) to bloodshot horror (morph=1)
     const buildEye = (side: -1 | 1): THREE.Group => {
       const eyePivot = new THREE.Group();
       eyePivot.position.set(side * 0.068, 0.144, 0.128);
@@ -387,6 +417,13 @@ export class GreenEntityModel {
       eyeball.scale.set(1.06, 1.14, 0.84);
       eyePivot.add(eyeball);
 
+      const horrorOverlay = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0528, 18, 16),
+        horrorEyeOverlayMat
+      );
+      horrorOverlay.scale.set(1.06, 1.14, 0.84);
+      eyePivot.add(horrorOverlay);
+
       const lidRim = new THREE.Mesh(
         new THREE.TorusGeometry(0.051, 0.005, 6, 16),
         darkSocketMat
@@ -399,7 +436,7 @@ export class GreenEntityModel {
         new THREE.SphereGeometry(0.0068, 6, 6),
         catchlightMat
       );
-      glintMain.position.set(-0.013, 0.016, 0.042);
+      glintMain.position.set(-0.013, 0.016, 0.043);
       eyePivot.add(glintMain);
 
       return eyePivot;
@@ -408,23 +445,28 @@ export class GreenEntityModel {
     const leftEyePivot = buildEye(-1);
     const rightEyePivot = buildEye(1);
 
-    // Subtle sharp upper teeth gleaming right in front of innerMouthBackdrop
-    const toothGeo = new THREE.ConeGeometry(0.0036, 0.018, 4);
+    // Upper teeth group anchored at upper gumline (hidden at morph=0, emerges sharply during horror transform)
+    const upperTeethGroup = new THREE.Group();
+    upperTeethGroup.position.set(0, 0.056, 0);
+    head.add(upperTeethGroup);
+    this.upperTeethGroup = upperTeethGroup;
+
+    const toothGeo = new THREE.ConeGeometry(0.0038, 0.02, 4);
     for (let i = -6; i <= 6; i++) {
-      const angle = (i / 6.3) * 0.9;
+      const angle = (i / 6.3) * 0.92;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = Math.PI * 0.94;
       const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0011;
       tooth.scale.y = 0.72 + ((Math.abs(i * 19) % 4) * 0.16);
       tooth.position.set(
-        Math.sin(angle) * 0.072,
-        0.048 + Math.abs(i) * 0.0026 + jitter,
+        Math.sin(angle) * 0.073,
+        -0.008 + Math.abs(i) * 0.0026 + jitter,
         0.104 - (1 - Math.cos(angle)) * 0.036
       );
-      head.add(tooth);
+      upperTeethGroup.add(tooth);
     }
 
-    // Coherent articulated Lower Jaw sitting flush beneath the snout with zero corner gaps
+    // Coherent articulated Lower Jaw sitting flush beneath the snout (scales wider/deeper on horror morph)
     const jawPivot = new THREE.Group();
     jawPivot.position.set(0, 0.042, 0.012);
     head.add(jawPivot);
@@ -441,17 +483,22 @@ export class GreenEntityModel {
     lowerJawMesh.position.set(0, -0.032, 0.058);
     jawPivot.add(lowerJawMesh);
 
+    const lowerTeethGroup = new THREE.Group();
+    lowerTeethGroup.position.set(0, -0.006, 0);
+    jawPivot.add(lowerTeethGroup);
+    this.lowerTeethGroup = lowerTeethGroup;
+
     for (let i = -6; i <= 6; i++) {
-      const angle = (i / 6.3) * 0.88;
+      const angle = (i / 6.3) * 0.9;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = -0.08;
-      tooth.scale.y = 0.66 + ((Math.abs(i * 23) % 4) * 0.15);
+      tooth.scale.y = 0.68 + ((Math.abs(i * 23) % 4) * 0.16);
       tooth.position.set(
-        Math.sin(angle) * 0.068,
-        -0.002 + Math.abs(i) * 0.0024,
+        Math.sin(angle) * 0.069,
+        0.004 + Math.abs(i) * 0.0024,
         0.098 - (1 - Math.cos(angle)) * 0.034
       );
-      jawPivot.add(tooth);
+      lowerTeethGroup.add(tooth);
     }
 
     // Ultra-long skinny arms with bulbous alien joints & long 4-fingered hands matching reference
@@ -580,11 +627,29 @@ export class GreenEntityModel {
       knee.add(ankle);
 
       const foot = new THREE.Mesh(
-        new THREE.BoxGeometry(0.068, 0.038, 0.22),
+        new THREE.BoxGeometry(0.068, 0.032, 0.155),
         skinMaterial
       );
-      foot.position.set(0, -0.015, 0.068);
+      foot.position.set(0, -0.015, 0.045);
       ankle.add(foot);
+
+      // Four splayed rounded alien toes matching reference full-body shots
+      const toeOffsets = [-0.03, -0.01, 0.01, 0.03];
+      const toeSpread = [-0.24, -0.08, 0.08, 0.24];
+      const toeLengths = [0.088, 0.102, 0.095, 0.078];
+      for (let tIdx = 0; tIdx < 4; tIdx++) {
+        const toePivot = new THREE.Group();
+        toePivot.position.set(toeOffsets[tIdx] * side, -0.018, 0.115);
+        toePivot.rotation.y = toeSpread[tIdx] * side;
+        const toeMesh = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.01, toeLengths[tIdx], 3, 5),
+          skinMaterial
+        );
+        toeMesh.rotation.x = Math.PI / 2;
+        toeMesh.position.set(0, 0, toeLengths[tIdx] * 0.45);
+        toePivot.add(toeMesh);
+        ankle.add(toePivot);
+      }
 
       return { hip, knee, ankle };
     };
@@ -617,6 +682,42 @@ export class GreenEntityModel {
       skinMaterial,
       allFadeMaterials,
     };
+
+    this.setHorrorMorph(1);
+  }
+
+  /**
+   * 0 = clean friendly original dancing alien look (white sclera, toothless wide smile)
+   * 1 = terrifying monster version (bloodshot eyes, emergent jagged teeth, huge unhinged jaw)
+   */
+  setHorrorMorph(morph: number): void {
+    const m = THREE.MathUtils.clamp(morph, 0, 1);
+    this.horrorMorph = m;
+
+    this.horrorEyeOverlayMat.opacity = m * this.currentOpacity;
+    const showTeeth = m > 0.08;
+    this.upperTeethGroup.visible = showTeeth;
+    this.lowerTeethGroup.visible = showTeeth;
+    const tScaleY = Math.max(0.05, m * 1.42);
+    this.upperTeethGroup.scale.set(1 + m * 0.24, tScaleY, 1 + m * 0.14);
+    this.lowerTeethGroup.scale.set(1 + m * 0.24, tScaleY, 1 + m * 0.14);
+
+    this.rig.skinMaterial.color
+      .setHex(0xb2ee5c)
+      .lerp(new THREE.Color(0x9ae44e), m);
+    this.faceMaterial.color
+      .setHex(0xb6f260)
+      .lerp(new THREE.Color(0x9ee852), m);
+    this.darkSocketMat.color
+      .setHex(0x284414)
+      .lerp(new THREE.Color(0x0b1406), m);
+
+    if (this.quality !== 'low') {
+      this.rig.skinMaterial.bumpScale = 0.018 + m * 0.022;
+      this.faceMaterial.bumpScale = 0.02 + m * 0.026;
+    }
+
+    this.setJawOpen(this.lastJawAmount);
   }
 
   updateEyeGaze(targetWorldPos: THREE.Vector3 | null): void {
@@ -650,8 +751,23 @@ export class GreenEntityModel {
 
   setJawOpen(amount: number): void {
     const clamped = THREE.MathUtils.clamp(amount, 0, 1);
-    this.rig.jawPivot.rotation.x = clamped * 0.78;
+    this.lastJawAmount = clamped;
+    const m = this.horrorMorph;
+    const openFactor = Math.max(0, (clamped - 0.15) / 0.85);
+
+    this.rig.jawPivot.rotation.x = clamped * (0.76 + m * 0.36);
     this.rig.jawPivot.position.y = 0.042;
+    this.rig.jawPivot.scale.set(
+      1 + m * openFactor * 0.32,
+      1 + m * openFactor * 0.48,
+      1 + m * openFactor * 0.22
+    );
+    this.innerMouthBackdrop.scale.set(
+      0.88 + m * openFactor * 0.32,
+      0.72 + m * openFactor * 0.56,
+      0.56 + m * openFactor * 0.22
+    );
+
     this.rig.browPivot.position.y = 0.195 - clamped * 0.012;
     this.rig.browPivot.rotation.x = clamped * 0.22;
     this.rig.head.scale.set(1.16, 1.18, 1.22);
@@ -670,9 +786,19 @@ export class GreenEntityModel {
     const isTransparent = clamped < 0.99;
 
     for (const mat of this.rig.allFadeMaterials) {
-      mat.transparent = isTransparent || mat === this.catchlightMat;
-      mat.opacity = mat === this.catchlightMat ? 0.42 * clamped : clamped;
-      mat.depthWrite = !isTransparent && mat !== this.catchlightMat;
+      if (mat === this.horrorEyeOverlayMat) {
+        mat.transparent = true;
+        mat.opacity = this.horrorMorph * clamped;
+        mat.depthWrite = false;
+      } else if (mat === this.catchlightMat) {
+        mat.transparent = true;
+        mat.opacity = 0.46 * clamped;
+        mat.depthWrite = false;
+      } else {
+        mat.transparent = isTransparent;
+        mat.opacity = clamped;
+        mat.depthWrite = !isTransparent;
+      }
     }
   }
 

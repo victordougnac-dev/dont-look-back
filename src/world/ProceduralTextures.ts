@@ -287,6 +287,51 @@ export class ProceduralTextures {
     return tex;
   }
 
+  static getEntityFriendlyEyeTexture(): THREE.CanvasTexture {
+    const key = 'entity-eye-friendly-v1';
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(128);
+
+    ctx.fillStyle = '#18240c';
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Clean bright white sclera matching download_2.webp and Screenshot_215332.png
+    const sclGrad = ctx.createRadialGradient(64, 64, 8, 64, 64, 25);
+    sclGrad.addColorStop(0, '#fcfcf8');
+    sclGrad.addColorStop(0.75, '#eaede6');
+    sclGrad.addColorStop(0.94, '#b8beb2');
+    sclGrad.addColorStop(1, '#323c28');
+    ctx.fillStyle = sclGrad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Big glossy deep-blue iris & black pupil matching reference photo
+    const irisGrad = ctx.createRadialGradient(64, 64, 4, 64, 64, 12.2);
+    irisGrad.addColorStop(0, '#010102');
+    irisGrad.addColorStop(0.62, '#021226');
+    irisGrad.addColorStop(0.9, '#0e3f6e');
+    irisGrad.addColorStop(1, '#041222');
+    ctx.fillStyle = irisGrad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 12.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#010102';
+    ctx.beginPath();
+    ctx.arc(64, 64, 7.6, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.offset.x = 0.25;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
   static getWallTexture(tintHex: number, variant: 0 | 1 | 2 = 0): THREE.CanvasTexture {
     const key = `wall-${tintHex}-v${variant}`;
     const existing = this.cache.get(key);
