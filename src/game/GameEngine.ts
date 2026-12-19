@@ -1473,24 +1473,24 @@ export class GameEngine {
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
     let startDist = this.jumpscareStartDist;
-    let endDist = 1.20;
-    // Center camera at eye/cheek height of 1.13x entity (~2.11m) so full cranium dome, eyes, teeth, neck & shoulders fit cleanly
-    let yShift = -2.11;
+    let endDist = 0.96;
+    // Center camera at eye/cheek height of 1.13x entity (~2.14m) so full head, eyes, teeth, neck & shoulders fit cleanly
+    let yShift = -2.14;
     let xOffset = 0;
     let headRoll = 0;
 
     if (this.jumpscareVariant === 1) {
       // Corner lunge from left with subtle unnatural head tilt
       if (!this.jumpscareAutoTurn) startDist = 2.38;
-      endDist = 1.18;
+      endDist = 0.95;
       xOffset = (1 - lunge) * -0.26 + 0.02;
       headRoll = 0.2;
-      yShift = -2.10;
+      yShift = -2.13;
     } else if (this.jumpscareVariant === 2) {
       // Low rise directly into view
       if (!this.jumpscareAutoTurn) startDist = 2.34;
-      endDist = 1.22;
-      yShift = THREE.MathUtils.lerp(-2.42, -2.11, lunge);
+      endDist = 0.98;
+      yShift = THREE.MathUtils.lerp(-2.42, -2.14, lunge);
       headRoll = -0.16;
     }
 
