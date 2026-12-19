@@ -162,7 +162,8 @@ export class GreenEntityAI {
   relocateHiddenFromPlayer(
     player: PlayerSnapshot,
     minDist = 13,
-    preferAheadCorner = false
+    preferAheadCorner = false,
+    forbidBehindPlayer = false
   ): void {
     const cells = this.level.walkableCells;
     const hiddenBehindOrOccluded: THREE.Vector3[] = [];
@@ -173,12 +174,15 @@ export class GreenEntityAI {
     for (const c of cells) {
       const wp = this.level.gridToWorld(c.gx, c.gz, 0);
       const dist = wp.distanceTo(player.position);
-      if (dist < minDist || dist > 28) continue;
+      if (dist < minDist || dist > 30) continue;
 
       const toCell = new THREE.Vector3().subVectors(wp, player.position);
       toCell.y = 0;
       toCell.normalize();
       const dot = player.forward.dot(toCell);
+
+      // Never place behind the player when forbidBehindPlayer is set (e.g., after Behind You vanishes)
+      if (forbidBehindPlayer && dot < -0.15) continue;
 
       const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
       const visible = this.level.hasLineOfSight(playerEye, cellEye);
@@ -214,6 +218,9 @@ export class GreenEntityAI {
     this.model.setOpacity(1);
     this.animator.resetDisappear();
     this.currentPath = [];
+    if (forbidBehindPlayer) {
+      this.lastKnownPlayerPos = null;
+    }
     this.setState(preferAheadCorner ? 'IDLE' : 'PATROL');
   }
 
@@ -343,28 +350,42 @@ export class GreenEntityAI {
   }
 
   /**
-   * Continuous high-speed corridor charge toward player without small teleport steps.
+   * Continuous ultra-fast corridor charge toward player using collision-safe substeps
+   * so ~10x faster charges never tunnel, skip walls, or overshoot past the player.
    */
-  chargeStepToward(targetWorld: THREE.Vector3, speed: number, dt: number): number {
+  chargeStepToward(
+    targetWorld: THREE.Vector3,
+    speed: number,
+    dt: number,
+    stopDist = 1.85
+  ): number {
     this.animator.setMovementSpeed(speed);
-    const dx = targetWorld.x - this.position.x;
-    const dz = targetWorld.z - this.position.z;
-    const straightDist = Math.hypot(dx, dz);
-    if (straightDist < 0.05) return straightDist;
-
-    const eyeFrom = new THREE.Vector3(this.position.x, 1.5, this.position.z);
+    let remainingBudget = speed * dt;
     const eyeTo = new THREE.Vector3(targetWorld.x, 1.5, targetWorld.z);
 
-    if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
-      const step = Math.min(straightDist, speed * dt);
-      this.position.x += (dx / straightDist) * step;
-      this.position.z += (dz / straightDist) * step;
-      this.position.y = 0;
-      this.level.resolveCircleCollision(this.position, 0.36);
-      this.yaw = Math.atan2(dx, dz);
-    } else {
-      this.pathRecalcTimer = Math.min(this.pathRecalcTimer, 0.08);
-      this.moveToward(targetWorld, speed, dt);
+    while (remainingBudget > 0.001) {
+      const dx = targetWorld.x - this.position.x;
+      const dz = targetWorld.z - this.position.z;
+      const straightDist = Math.hypot(dx, dz);
+      if (straightDist <= stopDist) return straightDist;
+
+      const eyeFrom = new THREE.Vector3(this.position.x, 1.5, this.position.z);
+      if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
+        const maxGap = Math.max(0, straightDist - stopDist);
+        const step = Math.min(0.36, remainingBudget, maxGap);
+        if (step <= 0.001) return straightDist;
+        this.position.x += (dx / straightDist) * step;
+        this.position.z += (dz / straightDist) * step;
+        this.position.y = 0;
+        this.level.resolveCircleCollision(this.position, 0.36);
+        this.yaw = Math.atan2(dx, dz);
+        remainingBudget -= step;
+      } else {
+        const stepDt = Math.min(dt, remainingBudget / Math.max(speed, 1));
+        this.pathRecalcTimer = Math.min(this.pathRecalcTimer, 0.05);
+        this.moveToward(targetWorld, speed, stepDt);
+        break;
+      }
     }
 
     return Math.hypot(targetWorld.x - this.position.x, targetWorld.z - this.position.z);
@@ -632,7 +653,11 @@ export class GreenEntityAI {
           ? player.position
           : this.lastKnownPlayerPos ?? player.position;
 
-        this.moveToward(target, this.tuning.chaseSpeed, dt);
+        if (distToPlayer < 3.8 && this.hasLineOfSightToPlayer) {
+          this.chargeStepToward(player.position, 28, dt, 1.5);
+        } else {
+          this.moveToward(target, this.tuning.chaseSpeed, dt);
+        }
 
         if (
           this.chaseWillFakeVanish &&

@@ -560,59 +560,70 @@ export class GreenEntityAnimator {
       case 'ALIEN_RUN':
       case 'CHASE': {
         const isChase = this.state === 'CHASE';
-        blendSpeed = 18.0;
-        const speedFactor = THREE.MathUtils.clamp(this.moveSpeed / 4.6, 0.85, 2.45);
-        this.runPhase += clampedDt * (isChase ? 10.8 : 9.5) * speedFactor;
+        blendSpeed = 20.0;
+        // Support very fast cinematic charge speeds cleanly without joint-spinning distortion
+        const speedFactor = THREE.MathUtils.clamp(
+          this.moveSpeed <= 12
+            ? this.moveSpeed / 4.6
+            : 2.6 + (this.moveSpeed - 12) / 34,
+          0.85,
+          3.8
+        );
+        this.runPhase += clampedDt * (isChase ? 11.4 : 9.8) * speedFactor;
         const run = this.runPhase;
 
         // Asymmetric biologically unnatural stride rhythm
-        const strideL = Math.sin(run) + 0.16 * Math.sin(run * 2.0);
-        const strideR = Math.sin(run + Math.PI + 0.28) + 0.16 * Math.sin((run + 0.28) * 2.0);
+        const strideL = Math.sin(run) + 0.18 * Math.sin(run * 2.0);
+        const strideR = Math.sin(run + Math.PI + 0.34) + 0.18 * Math.sin((run + 0.34) * 2.0);
 
         // Subtle torso bob & lateral weave
         const bob = Math.abs(Math.sin(run));
-        pelvisY = (isChase ? 0.98 : 1.02) + bob * 0.085;
-        pelvisRotY = Math.cos(run) * 0.24;
-        pelvisRotZ = Math.sin(run) * 0.095;
+        pelvisY = (isChase ? 0.96 : 1.00) + bob * 0.095;
+        pelvisRotY = Math.cos(run) * 0.26;
+        pelvisRotZ = Math.sin(run) * 0.105;
 
-        // Pronounced natural forward sprint lean + uneven shoulder twist
-        spineRotX = isChase ? 0.32 : 0.24;
-        spineRotZ = Math.sin(run * 0.5) * 0.105;
-        chestRotX = isChase ? 0.22 : 0.17;
-        chestRotY = -pelvisRotY * 0.74 + Math.sin(run * 0.5) * 0.14;
-        chestRotZ = -pelvisRotZ * 0.5 + 0.04;
+        // Unusual forward-skewed alien lean, uneven shoulders, and counter-twisting torso
+        spineRotX = isChase ? 0.36 : 0.27;
+        spineRotZ = Math.sin(run * 0.5) * 0.125 - 0.04;
+        chestRotX = isChase ? 0.24 : 0.19;
+        chestRotY = -pelvisRotY * 0.78 + Math.sin(run * 0.5) * 0.16;
+        chestRotZ = -pelvisRotZ * 0.52 + 0.09 + Math.sin(run * 0.5 + 0.6) * 0.06;
 
-        // Unnaturally stable staring head: counter-rotates against spine/chest!
-        neckRotX = -(spineRotX + chestRotX) * 0.78;
-        neckRotY = -chestRotY * 0.82;
-        neckRotZ = -(spineRotZ + chestRotZ) * 0.78;
-        headRotX = -0.14;
-        headRotY = -pelvisRotY * 0.28;
-        headRotZ = -pelvisRotZ * 0.4;
+        // Slightly tilted, unsettling unstable head that stays directed toward the player
+        neckRotX = -(spineRotX + chestRotX) * 0.72 + Math.sin(run * 1.5) * 0.05;
+        neckRotY = -chestRotY * 0.78;
+        neckRotZ = -(spineRotZ + chestRotZ) * 0.65 + 0.09;
+        headRotX = -0.15 + Math.cos(run * 2.0) * 0.055;
+        headRotY = -pelvisRotY * 0.24 + Math.sin(run * 0.5) * 0.06;
+        headRotZ = -0.14 + Math.sin(run * 1.5 + 0.4) * 0.11;
 
-        // Arms stay strictly OUTSIDE torso (lShoulderZ <= -0.46, rShoulderZ >= +0.46) with bent elbows & asymmetric swing
-        lShoulderX = -0.24 + strideR * 0.84;
-        lShoulderY = -0.28;
-        lShoulderZ = -0.48 - Math.abs(strideR) * 0.22;
-        lElbowX = -0.98 + Math.sin(run + 0.6) * 0.34;
+        // Arms stay strictly OUTSIDE torso with bent elbows, asymmetric angles, and odd wrist/hand twists
+        lShoulderX = -0.26 + strideR * 0.88;
+        lShoulderY = -0.30;
+        lShoulderZ = -0.52 - Math.abs(strideR) * 0.24;
+        lElbowX = -1.12 + Math.sin(run + 0.6) * 0.36;
+        lWristX = 0.24 + Math.sin(run * 1.5) * 0.26;
+        lWristZ = -0.22 + Math.cos(run) * 0.18;
 
-        rShoulderX = -0.40 + strideL * 0.76;
-        rShoulderY = 0.28;
-        rShoulderZ = 0.50 + Math.abs(strideL) * 0.24;
-        rElbowX = -0.82 - Math.cos(run * 1.5) * 0.34;
+        rShoulderX = -0.44 + strideL * 0.78;
+        rShoulderY = 0.32;
+        rShoulderZ = 0.56 + Math.abs(strideL) * 0.24;
+        rElbowX = -0.84 - Math.cos(run * 1.5) * 0.36;
+        rWristX = -0.18 + Math.cos(run * 1.5 + 0.7) * 0.28;
+        rWristZ = 0.26 - Math.sin(run) * 0.18;
 
-        // Long irregular bent-knee strides matching speed, feet never crossing
-        lHipX = -0.44 + strideL * 0.88;
-        lHipZ = -0.10;
-        lKneeX = 0.70 + Math.max(0, -strideL) * 0.86;
-        lAnkleX = -0.24;
+        // Long irregular bent-knee strides, grounded feet, never crossing
+        lHipX = -0.46 + strideL * 0.92;
+        lHipZ = -0.11;
+        lKneeX = 0.74 + Math.max(0, -strideL) * 0.90;
+        lAnkleX = -0.26 - Math.max(0, strideL) * 0.12;
 
-        rHipX = -0.44 + strideR * 0.90;
-        rHipZ = 0.10;
-        rKneeX = 0.70 + Math.max(0, -strideR) * 0.88;
-        rAnkleX = -0.24;
+        rHipX = -0.46 + strideR * 0.94;
+        rHipZ = 0.11;
+        rKneeX = 0.74 + Math.max(0, -strideR) * 0.92;
+        rAnkleX = -0.26 - Math.max(0, strideR) * 0.12;
 
-        jawTarget = isChase ? 0.66 + Math.sin(run * 2) * 0.1 : 0.36 + Math.sin(run * 2) * 0.08;
+        jawTarget = isChase ? 0.72 + Math.sin(run * 2) * 0.1 : 0.38 + Math.sin(run * 2) * 0.08;
         break;
       }
 

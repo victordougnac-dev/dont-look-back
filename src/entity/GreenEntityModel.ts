@@ -274,6 +274,7 @@ export class GreenEntityModel {
 
     const root = new THREE.Group();
     root.name = 'TheGreenEntity';
+    root.scale.set(1.13, 1.13, 1.13);
 
     const pelvis = new THREE.Group();
     pelvis.position.set(0, 1.18, 0);
@@ -311,7 +312,7 @@ export class GreenEntityModel {
     chest.add(chestMesh);
 
     const collarMesh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.03, 0.29, 4, segs),
+      new THREE.CapsuleGeometry(0.033, 0.33, 4, segs),
       skinMaterial
     );
     collarMesh.rotation.z = Math.PI / 2;
@@ -324,7 +325,7 @@ export class GreenEntityModel {
     chest.add(neck);
 
     const neckMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.044, 0.056, 0.155, segs + 2),
+      new THREE.CylinderGeometry(0.046, 0.059, 0.155, segs + 2),
       skinMaterial
     );
     neckMesh.position.set(0, 0.072, 0);
@@ -333,6 +334,7 @@ export class GreenEntityModel {
     const head = new THREE.Group();
     head.position.set(0, 0.138, 0.014);
     head.rotation.order = 'YXZ';
+    head.scale.set(1.06, 1.06, 1.06);
     neck.add(head);
 
     // Unified sculpted skull mesh
@@ -662,7 +664,7 @@ export class GreenEntityModel {
     // Subtle brow tension without swelling or detaching the jaw
     this.rig.browPivot.position.y = 0.185 - clamped * 0.012;
     this.rig.browPivot.rotation.x = clamped * 0.22;
-    this.rig.head.scale.set(1, 1, 1);
+    this.rig.head.scale.set(1.06, 1.06, 1.06);
   }
 
   setOpacity(alpha: number): void {

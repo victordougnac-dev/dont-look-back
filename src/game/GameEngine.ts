@@ -103,6 +103,11 @@ export class GameEngine {
   private jumpscareDuration = 1.15;
   private jumpscareVariant = 0;
   private jumpscareLight: THREE.PointLight | null = null;
+  private jumpscareStartYaw = 0;
+  private jumpscareTargetYaw = 0;
+  private jumpscareStartPitch = 0;
+  private jumpscareAutoTurn = false;
+  private jumpscareStartDist = 2.25;
 
   // Quiet audio timer after mid-chase disappearance
   private quietAfterDisappearTimer = 0;
@@ -1296,12 +1301,28 @@ export class GameEngine {
     ai.animator.resetDisappear();
     ai.animator.setState('JUMPSCARE');
 
+    // Capture player gaze and compute automatic camera whip toward the attacking monster's face
+    this.jumpscareStartYaw = this.player.yaw;
+    this.jumpscareStartPitch = this.player.pitch;
+    const dx = ai.position.x - this.camera.position.x;
+    const dz = ai.position.z - this.camera.position.z;
+    const horizDist = Math.hypot(dx, dz);
+    if (forcedVariant === undefined && horizDist > 0.25 && horizDist < 8.5) {
+      this.jumpscareAutoTurn = true;
+      this.jumpscareTargetYaw = Math.atan2(-dx, -dz);
+      this.jumpscareStartDist = THREE.MathUtils.clamp(horizDist, 1.32, 2.35);
+    } else {
+      this.jumpscareAutoTurn = false;
+      this.jumpscareTargetYaw = this.player.yaw;
+      this.jumpscareStartDist = 2.32;
+    }
+
     // Dedicated close-up scare light balanced so mottled green pores & black eyes read without white blowout
-    this.jumpscareLight = new THREE.PointLight(0xbfe6a8, 7.0, 5.5, 1.0);
+    this.jumpscareLight = new THREE.PointLight(0xbfe6a8, 7.2, 5.8, 1.0);
     this.scene.add(this.jumpscareLight);
 
-    // Portrait FOV avoids wide-angle distortion while keeping full head, neck & upper shoulders framed
-    this.camera.fov = 54;
+    // Balanced portrait FOV avoids wide-angle distortion while keeping full larger head, neck & upper shoulders framed
+    this.camera.fov = 56;
     this.camera.updateProjectionMatrix();
 
     // Seamless handoff distance when lunging directly out of a corridor charge
@@ -1316,35 +1337,51 @@ export class GameEngine {
     this.jumpscareTimer += dt;
 
     const t = Math.min(1, this.jumpscareTimer / this.jumpscareDuration);
-    const lunge = 1 - Math.pow(1 - Math.min(1, t * 4.5), 3);
+    const lunge = 1 - Math.pow(1 - Math.min(1, t * 5.8), 3);
 
-    // Smoothly level pitch toward face height before extracting camera basis vectors
-    const basePitch = THREE.MathUtils.lerp(this.player.pitch, 0.03, Math.min(1, t * 6.5));
-    this.camera.rotation.set(basePitch, this.player.yaw, 0, 'YXZ');
+    // Very fast, smooth automatic camera rotation toward the monster's face
+    let currentYaw = this.jumpscareStartYaw;
+    if (this.jumpscareAutoTurn) {
+      const turnEase = 1 - Math.pow(1 - Math.min(1, this.jumpscareTimer / 0.14), 3);
+      let yawDelta =
+        ((this.jumpscareTargetYaw - this.jumpscareStartYaw + Math.PI) % (Math.PI * 2)) -
+        Math.PI;
+      if (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+      currentYaw = this.jumpscareStartYaw + yawDelta * turnEase;
+      this.player.yaw = currentYaw;
+    }
+
+    // Smoothly aim pitch toward face height before extracting camera basis vectors
+    const basePitch = THREE.MathUtils.lerp(
+      this.jumpscareStartPitch,
+      0.05,
+      Math.min(1, t * 7.8)
+    );
+    this.camera.rotation.set(basePitch, currentYaw, 0, 'YXZ');
     this.camera.updateMatrixWorld();
 
     const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(this.camera.quaternion);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
 
-    let startDist = this.jumpscareVariant === -1 ? 1.82 : 2.15;
-    let endDist = 1.06;
-    // Center camera at eye/cheek height (~1.86m) so full cranium dome, eyes, jaw, neck & shoulders fit in frame
-    let yShift = -1.86;
+    let startDist = this.jumpscareStartDist;
+    let endDist = 1.20;
+    // Center camera at eye/cheek height of 1.13x entity (~2.11m) so full cranium dome, eyes, teeth, neck & shoulders fit cleanly
+    let yShift = -2.11;
     let xOffset = 0;
     let headRoll = 0;
 
     if (this.jumpscareVariant === 1) {
       // Corner lunge from left with subtle unnatural head tilt
-      startDist = 2.22;
-      endDist = 1.04;
+      if (!this.jumpscareAutoTurn) startDist = 2.38;
+      endDist = 1.18;
       xOffset = (1 - lunge) * -0.26 + 0.02;
       headRoll = 0.2;
-      yShift = -1.85;
+      yShift = -2.10;
     } else if (this.jumpscareVariant === 2) {
       // Low rise directly into view
-      startDist = 2.18;
-      endDist = 1.08;
-      yShift = THREE.MathUtils.lerp(-2.18, -1.86, lunge);
+      if (!this.jumpscareAutoTurn) startDist = 2.34;
+      endDist = 1.22;
+      yShift = THREE.MathUtils.lerp(-2.42, -2.11, lunge);
       headRoll = -0.16;
     }
 
@@ -1372,12 +1409,12 @@ export class GameEngine {
     if (this.jumpscareLight) {
       this.jumpscareLight.position
         .copy(this.camera.position)
-        .addScaledVector(forward, 0.22);
+        .addScaledVector(forward, 0.24);
       this.jumpscareLight.position.y += 0.08;
     }
 
     // Sharp initial camera shake impact that settles enough to read the expression clearly
-    const shakeAmp = Math.max(0, 1 - t * 1.15) * 0.036;
+    const shakeAmp = Math.max(0, 1 - t * 1.15) * 0.032;
     this.camera.rotation.z = Math.sin(this.jumpscareTimer * 56) * shakeAmp;
     this.camera.rotation.x = basePitch + Math.cos(this.jumpscareTimer * 48) * shakeAmp * 0.55;
 
