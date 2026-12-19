@@ -46,7 +46,6 @@ export class PlayerController {
   private onCycleFlashlightRange?: (dir: 1 | -1) => void;
   private onUseBattery?: () => void;
   private onFootstep?: (sprinting: boolean, crouching: boolean) => void;
-  private onPause?: () => void;
 
   private canvas: HTMLCanvasElement;
   private enabled = false;
@@ -71,7 +70,6 @@ export class PlayerController {
     this.onCycleFlashlightRange = callbacks.onCycleFlashlightRange;
     this.onUseBattery = callbacks.onUseBattery;
     this.onFootstep = callbacks.onFootstep;
-    this.onPause = callbacks.onPause;
     if (callbacks.keybinds) {
       this.keybinds = { ...callbacks.keybinds };
     }
@@ -205,12 +203,6 @@ export class PlayerController {
       !e.repeat
     ) {
       this.onUseBattery?.();
-    } else if (
-      (code === this.keybinds.pause ||
-        (code === 'Escape' && !this.isCodeBoundToAny('Escape', 'pause'))) &&
-      !e.repeat
-    ) {
-      this.onPause?.();
     }
   };
 

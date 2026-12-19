@@ -182,6 +182,7 @@ export class GameEngine {
     });
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onPauseKeyDown);
     const urlTest =
       typeof window !== 'undefined' && window.location.search.includes('test=1');
     if (options?.startInTestMode || urlTest) {
@@ -222,6 +223,21 @@ export class GameEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.25;
   }
+
+  private onPauseKeyDown = (e: KeyboardEvent): void => {
+    if ((this.mode !== 'playing' && this.mode !== 'paused') || e.repeat) return;
+    const kb = this.saveData.keybinds;
+    const isBoundOther = (code: string) =>
+      (Object.keys(kb) as KeybindAction[]).some((a) => a !== 'pause' && kb[a] === code);
+    if (
+      e.code === kb.pause ||
+      (e.code === 'Escape' && !isBoundOther('Escape')) ||
+      (e.code === 'KeyP' && !isBoundOther('KeyP'))
+    ) {
+      e.preventDefault();
+      this.togglePause();
+    }
+  };
 
   private onResize = (): void => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
@@ -1743,6 +1759,7 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onPauseKeyDown);
     this.showcase?.dispose();
     this.cleanupLevel();
     this.player.dispose();
