@@ -1,15 +1,22 @@
 import * as THREE from 'three';
 import {
+  EncounterRecord,
   EntityAnimState,
   HorrorPacingState,
   PlayerSnapshot,
   ScareEventType,
+  StressSnapshot,
 } from '../types';
 import { BuiltLevel } from '../world/LevelBuilder';
 import { GreenEntityAI } from '../entity/GreenEntityAI';
 import { FlashlightSystem } from './FlashlightSystem';
 import { AudioEngine } from './AudioEngine';
 import { HUD } from '../ui/HUD';
+import { PlayerStressSystem } from './PlayerStressSystem';
+import {
+  DynamicHorrorDirector,
+  EncounterMemoryState,
+} from './DynamicHorrorDirector';
 
 interface ActiveScare {
   type: ScareEventType;
@@ -31,12 +38,15 @@ export class ScareDirector {
   private audio: AudioEngine;
   private hud: HUD;
 
+  readonly stressSystem = new PlayerStressSystem();
+  readonly dynamicDirector: DynamicHorrorDirector;
+
   pacing: HorrorPacingState = 'EXPLORATION';
   private pacingTimer = 10;
   private scareCooldown: number;
   private perTypeCooldown = new Map<ScareEventType, number>();
-  private lastScareType: ScareEventType | null = null;
   private activeScare: ActiveScare | null = null;
+  private activeRecord: EncounterRecord | null = null;
   private graceTimer = 10.0; // Generous breathing room on sector entry
   private lastDarknessState = false;
 
@@ -44,17 +54,27 @@ export class ScareDirector {
     ai: GreenEntityAI,
     level: BuiltLevel,
     audio: AudioEngine,
-    hud: HUD
+    hud: HUD,
+    sharedMemory?: EncounterMemoryState
   ) {
     this.ai = ai;
     this.level = level;
     this.audio = audio;
     this.hud = hud;
+    this.dynamicDirector = new DynamicHorrorDirector(sharedMemory);
 
     const { minScareCooldown, maxScareCooldown } = level.definition.tuning;
     this.scareCooldown =
       Math.max(18, minScareCooldown * 0.9) +
       Math.random() * Math.max(8, (maxScareCooldown - minScareCooldown) * 0.6);
+  }
+
+  getStressSnapshot(): StressSnapshot {
+    return this.stressSystem.getSnapshot();
+  }
+
+  getDirectorSummary(): string {
+    return this.dynamicDirector.getLastDecisionReason();
   }
 
   /**
@@ -90,10 +110,39 @@ export class ScareDirector {
   } {
     const tuning = this.level.definition.tuning;
     this.lastDarknessState = this.isPlayerInDarkness(player, flashlight);
+    const stress = this.stressSystem.update(dt, player, this.level, this.lastDarknessState);
+    this.ai.setStressContext(stress);
+    this.dynamicDirector.tick(dt);
+
+    // Subtle stress-adapted environmental cues (never displays stress to player)
+    const ambientStimulus = this.dynamicDirector.updateAmbientEvents(
+      dt,
+      stress,
+      player,
+      this.level,
+      this.audio,
+      flashlight,
+      Boolean(this.activeScare)
+    );
+    if (ambientStimulus) {
+      this.stressSystem.recordScareStimulus(0.7);
+    }
+
     const darkMult = this.lastDarknessState ? 1.5 : 1.0;
+    const stressCooldownMult =
+      stress.level === 'Calm'
+        ? 0.78
+        : stress.level === 'Alert'
+        ? 1.02
+        : stress.level === 'Nervous'
+        ? 1.1
+        : 0.92;
 
     this.graceTimer = Math.max(0, this.graceTimer - dt);
-    this.scareCooldown = Math.max(0, this.scareCooldown - dt * darkMult);
+    this.scareCooldown = Math.max(
+      0,
+      this.scareCooldown - dt * darkMult * stressCooldownMult
+    );
     for (const [k, v] of this.perTypeCooldown.entries()) {
       if (v <= dt) this.perTypeCooldown.delete(k);
       else this.perTypeCooldown.set(k, v - dt);
@@ -107,6 +156,15 @@ export class ScareDirector {
       const res = this.updateActiveScare(dt, player, flashlight, camera);
       flickerBoost = res.flickerBoost;
       directJumpscare = res.directJumpscare;
+      if (this.activeRecord) {
+        if (this.ai.isPlayerLookingAtMe && this.ai.model.rig.root.visible) {
+          this.activeRecord.noticedMonster = true;
+          this.dynamicDirector.recordMonsterSighting();
+        }
+        if (this.activeScare?.triggeredCharge || this.ai.aiState === 'CHASE') {
+          this.activeRecord.becameChase = true;
+        }
+      }
     } else if (
       this.ai.pendingCornerAmbush &&
       this.ai.aiState !== 'DISAPPEAR' &&
@@ -116,6 +174,7 @@ export class ScareDirector {
       // After Encounter B blackout or mid-chase vanish, place quietly around a corner
       this.ai.pendingCornerAmbush = false;
       if (this.startScare('CORNER_APPEARANCE', player, flashlight)) {
+        this.activeRecord = this.dynamicDirector.recordEncounterStart('CORNER_APPEARANCE');
         this.scareCooldown = Math.max(22, tuning.minScareCooldown);
       }
     } else if (
@@ -123,22 +182,31 @@ export class ScareDirector {
       this.scareCooldown <= 0 &&
       this.ai.aiState !== 'CHASE'
     ) {
-      const triggered = this.trySelectAndStartScare(player, flashlight);
+      const triggered = this.trySelectAndStartScare(player, flashlight, stress);
       if (triggered) {
         const baseMax = Math.max(10, tuning.maxScareCooldown - tuning.minScareCooldown);
         const darkCooldownScale = this.lastDarknessState ? 0.67 : 1.0;
+        const calmScale = stress.level === 'Calm' ? 1.25 : 1.0;
         this.scareCooldown =
           (Math.max(20, tuning.minScareCooldown) + Math.random() * baseMax) *
-          darkCooldownScale;
-      } else {
-        this.scareCooldown = this.lastDarknessState ? 3.0 : 4.5;
+          darkCooldownScale *
+          calmScale;
+      } else if (this.scareCooldown <= 0) {
+        this.scareCooldown = this.lastDarknessState ? 3.5 : 5.0;
       }
     }
 
     // 2. Update AI
     const aiRes = this.ai.update(dt, player, camera.position);
+    if (this.ai.isPlayerLookingAtMe && this.ai.model.rig.root.visible) {
+      this.dynamicDirector.recordMonsterSighting();
+      if (!this.activeScare) {
+        this.stressSystem.recordScareStimulus(0.55);
+      }
+    }
     if (aiRes.caughtPlayer || directJumpscare) {
-      this.graceTimer = 14.0;
+      this.graceTimer = 18.0;
+      this.dynamicDirector.recordJumpscareOccurred();
     }
 
     // 3. Mix 3 Gameplay Pacing States
@@ -166,6 +234,8 @@ export class ScareDirector {
       this.cleanupScareState();
     }
     this.graceTimer = 0;
+    this.stressSystem.recordScareStimulus(1.0);
+    this.activeRecord = this.dynamicDirector.recordEncounterStart(type);
     const ok = this.startScare(type, player, flashlight);
     if (!ok) {
       // Clean fallback in Test Room so any encounter button always demonstrates immediately
@@ -285,36 +355,37 @@ export class ScareDirector {
 
   private trySelectAndStartScare(
     player: PlayerSnapshot,
-    flashlight: FlashlightSystem
+    flashlight: FlashlightSystem,
+    stress: StressSnapshot
   ): boolean {
-    const allowed = this.level.definition.tuning.allowedScares.filter(
-      (type) => type !== this.lastScareType && !this.perTypeCooldown.has(type)
-    );
-    if (allowed.length === 0) return false;
+    const decision = this.dynamicDirector.selectEncounter({
+      stress,
+      player,
+      levelId: this.level.definition.id,
+      allowedScares: this.level.definition.tuning.allowedScares,
+      perTypeCooldown: this.perTypeCooldown,
+      isDark: this.lastDarknessState,
+      pacing: this.pacing,
+      entityDistance: this.ai.position.distanceTo(player.position),
+      hasActiveChase: this.ai.aiState === 'CHASE',
+      hasActiveScare: Boolean(this.activeScare),
+    });
 
-    const prioritized: ScareEventType[] = [];
-    for (const type of allowed) {
-      if (type === 'FALSE_SAFE_ROOM' && !player.inSafeRoom) continue;
-      if (type === 'FALSE_SAFE_ROOM' && player.inSafeRoom) {
-        prioritized.unshift(type);
-        continue;
-      }
-      prioritized.push(type);
+    if (decision.shouldEnforceQuietPeriod) {
+      this.scareCooldown = Math.max(this.scareCooldown, decision.quietDurationSec);
+      return false;
     }
 
-    for (let i = prioritized.length - 1; i > 0; i--) {
-      if (prioritized[i] === 'FALSE_SAFE_ROOM') continue;
-      const j = Math.floor(Math.random() * (i + 1));
-      if (prioritized[j] === 'FALSE_SAFE_ROOM') continue;
-      [prioritized[i], prioritized[j]] = [prioritized[j], prioritized[i]];
-    }
+    if (!decision.type) return false;
 
-    for (const candidate of prioritized) {
-      if (this.startScare(candidate, player, flashlight)) {
-        this.lastScareType = candidate;
-        this.perTypeCooldown.set(candidate, candidate === 'THE_HEAD_NOD' ? 72 : 48);
-        return true;
-      }
+    if (this.startScare(decision.type, player, flashlight)) {
+      this.activeRecord = this.dynamicDirector.recordEncounterStart(decision.type);
+      this.stressSystem.recordScareStimulus(1.0);
+      this.perTypeCooldown.set(
+        decision.type,
+        this.dynamicDirector.getCooldownFor(decision.type, stress)
+      );
+      return true;
     }
 
     return false;
@@ -659,9 +730,10 @@ export class ScareDirector {
         this.ai.yaw = awayYaw;
         this.ai.manualStareNeckControl = true;
         this.ai.animator.setStareTargetAngle(0, 0);
-        const r = Math.random();
-        const outcome: 'vanish' | 'corner' | 'charge' =
-          r < 0.38 ? 'vanish' : r < 0.74 ? 'corner' : 'charge';
+        const outcome = this.dynamicDirector.chooseObserverOutcome(
+          this.stressSystem.getSnapshot(),
+          this.level.definition.id
+        );
         this.activeScare = {
           type,
           elapsed: 0,
@@ -1141,6 +1213,12 @@ export class ScareDirector {
   }
 
   private endActiveScare(player: PlayerSnapshot, wasBehindYou = false): void {
+    if (this.activeRecord) {
+      if (this.activeRecord.becameChase && !this.activeRecord.jumpscareOccurred) {
+        this.activeRecord.playerEscaped = true;
+      }
+      this.activeRecord = null;
+    }
     this.cleanupScareState();
     this.graceTimer = wasBehindYou ? 18.0 : 14.0;
     if (wasBehindYou) {

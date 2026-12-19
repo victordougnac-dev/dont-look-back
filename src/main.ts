@@ -7,12 +7,12 @@ import { ScareDirector } from './systems/ScareDirector';
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui-root') as HTMLElement;
 
-new GameEngine(canvas, uiRoot, (scene, level, quality, audio, hud) => {
+new GameEngine(canvas, uiRoot, (scene, level, quality, audio, hud, sharedMemory) => {
   const entityModel = new GreenEntityModel(quality);
   scene.add(entityModel.rig.root);
 
   const entityAI = new GreenEntityAI(entityModel, level, audio);
-  const scareDirector = new ScareDirector(entityAI, level, audio, hud);
+  const scareDirector = new ScareDirector(entityAI, level, audio, hud, sharedMemory);
 
   return {
     update: (dt, player, _level, flashlight, camera) =>

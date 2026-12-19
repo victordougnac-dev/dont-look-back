@@ -136,6 +136,43 @@ export interface LevelDefinition {
   tuning: LevelEntityTuning;
 }
 
+export type StressLevel = 'Calm' | 'Alert' | 'Nervous' | 'Panicked';
+
+export interface PlayerBehaviorSignals {
+  moveKeyPressRate: number;
+  directionChanges: number;
+  startStops: number;
+  sprintLoad: number;
+  quickTurns: number;
+  lookBehinds: number;
+  stillDuration: number;
+}
+
+export interface StressSnapshot {
+  score: number; // 0..100 (internal hidden estimate)
+  level: StressLevel;
+  isStillLong: boolean;
+  isNearObjective: boolean;
+  isDark: boolean;
+  postScareErratic: boolean;
+}
+
+export type AnimationIntentCategory =
+  | 'Observation'
+  | 'UnsettlingMovement'
+  | 'Disappearance'
+  | 'SuddenAppearance'
+  | 'Attack';
+
+export interface EncounterRecord {
+  type: ScareEventType;
+  timestamp: number;
+  noticedMonster: boolean;
+  becameChase: boolean;
+  playerEscaped: boolean;
+  jumpscareOccurred: boolean;
+}
+
 export interface PlayerSnapshot {
   position: THREE.Vector3;
   yaw: number;
@@ -155,6 +192,7 @@ export interface PlayerSnapshot {
   hasKeycard: boolean;
   notesFound: number;
   inSafeRoom: boolean;
+  behaviorSignals?: PlayerBehaviorSignals;
 }
 
 export type KeybindAction =

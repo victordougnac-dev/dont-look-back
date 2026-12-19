@@ -22,6 +22,10 @@ import { GreenEntityModel } from '../entity/GreenEntityModel';
 import { ScareDirector } from '../systems/ScareDirector';
 import { SaveSystem, formatKeyCode } from './SaveSystem';
 import { IntroSequence } from './IntroSequence';
+import {
+  EncounterMemoryState,
+  createEncounterMemory,
+} from '../systems/DynamicHorrorDirector';
 
 export interface ActiveDirectorHooks {
   update: (
@@ -48,7 +52,8 @@ export type DirectorFactory = (
   level: BuiltLevel,
   quality: GraphicsQuality,
   audio: AudioEngine,
-  hud: HUD
+  hud: HUD,
+  sharedMemory?: EncounterMemoryState
 ) => ActiveDirectorHooks;
 
 export class GameEngine {
@@ -61,6 +66,7 @@ export class GameEngine {
   private hud: HUD;
   private player: PlayerController;
   private saveData: GameSaveData;
+  private encounterMemory: EncounterMemoryState = createEncounterMemory();
 
   private quality: GraphicsQuality = 'medium';
   private selectedLevel = 1;
@@ -511,6 +517,7 @@ export class GameEngine {
 
     this.uiRoot.querySelector('#menu-play')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
+      this.encounterMemory = createEncounterMemory();
       this.startIntro(true);
     });
 
@@ -744,7 +751,8 @@ export class GameEngine {
         this.currentLevel,
         this.quality,
         this.audio,
-        this.hud
+        this.hud,
+        this.encounterMemory
       );
       if (levelId === 0 && this.directorHooks) {
         const ai = this.directorHooks.getAI();
@@ -793,7 +801,8 @@ export class GameEngine {
         <span style="font-size:11px; font-weight:700; letter-spacing:0.1em; color:#9ed95e;">ANTIGRAVITY TEST ROOM</span>
         <button class="btn" id="tm-toggle" style="padding:2px 7px; font-size:10px;">${this.testPanelOpen ? 'HIDE' : 'SHOW'}</button>
       </div>
-      <div id="tm-telemetry" style="font-size:10px; color:#9fb09d; margin-bottom:6px; font-family:monospace;">AI: -- • Anim: -- • --m</div>
+      <div id="tm-telemetry" style="font-size:10px; color:#9fb09d; margin-bottom:2px; font-family:monospace;">AI: -- • Anim: -- • --m</div>
+      <div id="tm-director" style="font-size:9px; color:#cbbd82; margin-bottom:6px; font-family:monospace;">Stress: Calm (10) • Mem: 0</div>
       <div id="tm-body" style="display:${this.testPanelOpen ? 'flex' : 'none'}; flex-direction:column; gap:8px;">
         <div class="menu-section-label" style="margin:0;">Switch Room / Level</div>
         <div style="display:flex; flex-wrap:wrap; gap:4px;">
@@ -804,6 +813,16 @@ export class GameEngine {
           <button class="btn ${activeLvl === 4 ? 'active' : ''}" data-tm-lvl="4" style="padding:3px 6px; font-size:10px;">L4 UNDER</button>
           <button class="btn ${activeLvl === 5 ? 'active' : ''}" data-tm-lvl="5" style="padding:3px 6px; font-size:10px;">L5 LAST</button>
           <button class="btn" id="tm-lab" style="padding:3px 6px; font-size:10px;">LAB</button>
+        </div>
+
+        <div class="menu-section-label" style="margin:0;">Playstyle Stress &amp; Director</div>
+        <div style="display:flex; flex-wrap:wrap; gap:4px;">
+          <button class="btn" data-tm-stress="10" style="padding:3px 6px; font-size:10px;">Calm</button>
+          <button class="btn" data-tm-stress="34" style="padding:3px 6px; font-size:10px;">Alert</button>
+          <button class="btn" data-tm-stress="60" style="padding:3px 6px; font-size:10px;">Nervous</button>
+          <button class="btn" data-tm-stress="84" style="padding:3px 6px; font-size:10px;">Panicked</button>
+          <button class="btn" id="tm-dir-decide" style="padding:3px 6px; font-size:10px; border-color:rgba(160,210,120,0.45);">Auto Decide</button>
+          <button class="btn" id="tm-dir-reset" style="padding:3px 6px; font-size:10px;">Reset Mem</button>
         </div>
 
         <div class="menu-section-label" style="margin:0;">Scare & Corner Triggers</div>
@@ -872,6 +891,50 @@ export class GameEngine {
         this.audio.initOnUserGesture();
         this.startLevel(Number(b.dataset.tmLvl));
       });
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>('[data-tm-stress]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!this.directorHooks) return;
+        const val = Number(b.dataset.tmStress);
+        this.directorHooks.getDirector().stressSystem.forceScoreForTesting(val);
+        this.hud.showSubtitle(
+          `DEV Stress set -> ${this.directorHooks.getDirector().getStressSnapshot().level}`,
+          1400
+        );
+      });
+    });
+
+    panel.querySelector('#tm-dir-decide')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.audio.initOnUserGesture();
+      if (!this.directorHooks || !this.lastSnapshot || !this.flashlight) return;
+      const dir = this.directorHooks.getDirector();
+      const dec = dir.dynamicDirector.selectEncounter({
+        stress: dir.getStressSnapshot(),
+        player: this.lastSnapshot,
+        levelId: this.currentLevel?.definition.id ?? 0,
+        allowedScares: this.currentLevel?.definition.tuning.allowedScares ?? [],
+        perTypeCooldown: new Map(),
+        isDark: dir.isPlayerInDarkness(this.lastSnapshot, this.flashlight),
+        pacing: this.pacing,
+        entityDistance: dir.getAI().position.distanceTo(this.lastSnapshot.position),
+        hasActiveChase: false,
+        hasActiveScare: false,
+      });
+      if (dec.type) {
+        dir.triggerManualScare(dec.type, this.lastSnapshot, this.flashlight);
+      }
+      this.hud.showSubtitle(`Director: ${dec.reason}`, 2200);
+    });
+
+    panel.querySelector('#tm-dir-reset')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.encounterMemory = createEncounterMemory();
+      if (this.currentLevel) {
+        this.startLevel(this.currentLevel.definition.id);
+      }
     });
 
     panel.querySelector('#tm-lab')?.addEventListener('click', (e) => {
@@ -1296,6 +1359,7 @@ export class GameEngine {
     }
 
     const ai = this.directorHooks.getAI();
+    this.directorHooks.getDirector().dynamicDirector.recordJumpscareOccurred();
     ai.isScriptedOverride = true;
     ai.model.setOpacity(1);
     ai.animator.resetDisappear();
@@ -1544,6 +1608,7 @@ export class GameEngine {
         hasKeycard: this.hasKeycard,
         notesFound: this.notesFound,
         inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz),
+        behaviorSignals: this.player.getBehaviorSignals(),
       };
       this.lastSnapshot = snapshot;
 
@@ -1581,6 +1646,13 @@ export class GameEngine {
         const telEl = this.uiRoot.querySelector('#tm-telemetry');
         if (telEl) {
           telEl.textContent = `AI: ${ai.aiState} • Anim: ${animState} • ${entityDistance.toFixed(1)}m`;
+        }
+        const dirEl = this.uiRoot.querySelector('#tm-director');
+        if (dirEl) {
+          const dir = this.directorHooks.getDirector();
+          const st = dir.getStressSnapshot();
+          const memCount = dir.dynamicDirector.getMemory().records.length;
+          dirEl.textContent = `Stress: ${st.level} (${Math.round(st.score)}) • Mem: ${memCount} • ${dir.getDirectorSummary()}`;
         }
 
         if (ai.justVanishedQuietly) {

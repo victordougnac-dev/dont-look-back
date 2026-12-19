@@ -4,6 +4,7 @@ import {
   EntityAIState,
   LevelEntityTuning,
   PlayerSnapshot,
+  StressSnapshot,
 } from '../types';
 import { BuiltLevel } from '../world/LevelBuilder';
 import { GreenEntityModel } from './GreenEntityModel';
@@ -57,6 +58,7 @@ export class GreenEntityAI {
   private currentPath: CellCoord[] = [];
   private pathRecalcTimer = 0;
   private observeVariant: 'IDLE' | 'DANCE' | 'HEAD_TILT' = 'DANCE';
+  private stressContext: StressSnapshot | null = null;
 
   // Unpredictable chase variables
   private chaseWillFakeVanish = false;
@@ -96,7 +98,16 @@ export class GreenEntityAI {
     return best.clone();
   }
 
+  setStressContext(stress: StressSnapshot): void {
+    this.stressContext = stress;
+  }
+
   setState(next: EntityAIState): void {
+    if (next === 'CHASE' && this.stressContext) {
+      if (this.stressContext.level === 'Calm' || this.stressContext.isNearObjective) {
+        next = 'OBSERVE';
+      }
+    }
     if (this.aiState === next) return;
     this.aiState = next;
     this.stateTimer = 0;
@@ -104,12 +115,19 @@ export class GreenEntityAI {
 
     if (next === 'OBSERVE') {
       const r = Math.random();
-      this.observeVariant =
-        r < 0.55 + this.tuning.unpredictability * 0.25
-          ? 'DANCE'
-          : r < 0.8
-          ? 'HEAD_TILT'
-          : 'IDLE';
+      const sLevel = this.stressContext?.level ?? 'Alert';
+      if (sLevel === 'Calm') {
+        this.observeVariant =
+          r < 0.55 + this.tuning.unpredictability * 0.25
+            ? 'DANCE'
+            : r < 0.85
+            ? 'IDLE'
+            : 'HEAD_TILT';
+      } else if (sLevel === 'Alert') {
+        this.observeVariant = r < 0.45 ? 'HEAD_TILT' : r < 0.8 ? 'DANCE' : 'IDLE';
+      } else {
+        this.observeVariant = r < 0.58 ? 'HEAD_TILT' : r < 0.85 ? 'IDLE' : 'DANCE';
+      }
       this.audio.playObserveCue();
     } else if (next === 'CHASE') {
       this.audio.playChaseStart();

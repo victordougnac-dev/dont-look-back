@@ -338,6 +338,54 @@ export class AudioEngine {
     osc.stop(now + 0.09);
   }
 
+  playNearbyRoomSteps(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+    const count = 3 + Math.floor(Math.random() * 2);
+    for (let i = 0; i < count; i++) {
+      const start = now + i * 0.42 + Math.random() * 0.05;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 320 + Math.random() * 90;
+
+      const gain = this.ctx.createGain();
+      const vol = 0.042 * (1 - i * 0.14);
+      gain.gain.setValueAtTime(Math.max(0.015, vol), start);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.14);
+
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.sfxGain);
+      src.start(start, Math.random() * 0.4, 0.16);
+    }
+  }
+
+  playBehindWhisperCue(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.linearRampToValueAtTime(480, now + 0.55);
+    filter.Q.value = 4.2;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0.1, 0.65);
+  }
+
   playObserveCue(): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const now = this.ctx.currentTime;

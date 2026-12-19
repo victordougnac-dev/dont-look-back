@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BuiltLevel } from '../world/LevelBuilder';
-import { KeybindAction, KeybindMap } from '../types';
+import { KeybindAction, KeybindMap, PlayerBehaviorSignals } from '../types';
 import { DEFAULT_KEYBINDS } from './SaveSystem';
 
 export class PlayerController {
@@ -22,6 +22,22 @@ export class PlayerController {
   private stepTimer = 0;
   private lockedHeight = 1.62;
   private radius = 0.42;
+
+  // Lightweight rolling behavior signals for hidden stress estimation
+  private sigMoveKeyPresses = 0;
+  private sigDirectionChanges = 0;
+  private sigStartStops = 0;
+  private sigSprintLoad = 0;
+  private sigQuickTurns = 0;
+  private sigLookBehinds = 0;
+  private sigStillDuration = 0;
+  private prevMoveF = 0;
+  private prevMoveR = 0;
+  private prevMovingState = false;
+  private prevSampleYaw = 0;
+  private referenceHeadingYaw = 0;
+  private quickTurnDebounce = 0;
+  private lookBehindDebounce = 0;
 
   private keybinds: KeybindMap = { ...DEFAULT_KEYBINDS };
   private mouseSensitivity = 1.0;
@@ -112,6 +128,32 @@ export class PlayerController {
     this.stamina = 100;
     this.health = 1;
     this.noiseLevel = 0;
+    this.sigMoveKeyPresses = 0;
+    this.sigDirectionChanges = 0;
+    this.sigStartStops = 0;
+    this.sigSprintLoad = 0;
+    this.sigQuickTurns = 0;
+    this.sigLookBehinds = 0;
+    this.sigStillDuration = 0;
+    this.prevMoveF = 0;
+    this.prevMoveR = 0;
+    this.prevMovingState = false;
+    this.prevSampleYaw = yaw;
+    this.referenceHeadingYaw = yaw;
+    this.quickTurnDebounce = 0;
+    this.lookBehindDebounce = 0;
+  }
+
+  getBehaviorSignals(): PlayerBehaviorSignals {
+    return {
+      moveKeyPressRate: this.sigMoveKeyPresses,
+      directionChanges: this.sigDirectionChanges,
+      startStops: this.sigStartStops,
+      sprintLoad: this.sigSprintLoad,
+      quickTurns: this.sigQuickTurns,
+      lookBehinds: this.sigLookBehinds,
+      stillDuration: this.sigStillDuration,
+    };
   }
 
   getForward(out = new THREE.Vector3()): THREE.Vector3 {
@@ -137,6 +179,21 @@ export class PlayerController {
       e.preventDefault();
     }
     this.keys.add(code);
+
+    if (!e.repeat) {
+      const isMoveKey =
+        code === this.keybinds.moveForward ||
+        code === this.keybinds.moveBackward ||
+        code === this.keybinds.moveLeft ||
+        code === this.keybinds.moveRight ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight';
+      if (isMoveKey) {
+        this.sigMoveKeyPresses = Math.min(12, this.sigMoveKeyPresses + 1);
+      }
+    }
 
     if (code === this.keybinds.interact && !e.repeat) {
       this.onInteract?.();
@@ -285,6 +342,64 @@ export class PlayerController {
     } else {
       this.isSprinting = false;
       this.stamina = Math.min(100, this.stamina + (this.isMoving ? 10 : 18) * dt);
+    }
+
+    // Update lightweight rolling behavior metrics (exponential decay, zero allocations)
+    const decayFast = Math.exp(-dt * 0.25);
+    const decaySlow = Math.exp(-dt * 0.14);
+    this.sigMoveKeyPresses *= decayFast;
+    this.sigDirectionChanges *= decayFast;
+    this.sigStartStops *= Math.exp(-dt * 0.2);
+    this.sigQuickTurns *= decayFast;
+    this.sigLookBehinds *= decaySlow;
+
+    if (
+      (moveForward !== 0 && this.prevMoveF !== 0 && moveForward !== this.prevMoveF) ||
+      (moveRight !== 0 && this.prevMoveR !== 0 && moveRight !== this.prevMoveR)
+    ) {
+      this.sigDirectionChanges = Math.min(8, this.sigDirectionChanges + 1);
+    }
+    if (moveForward !== 0) this.prevMoveF = moveForward;
+    if (moveRight !== 0) this.prevMoveR = moveRight;
+
+    if (this.isMoving !== this.prevMovingState) {
+      this.sigStartStops = Math.min(10, this.sigStartStops + 1);
+      this.prevMovingState = this.isMoving;
+    }
+
+    const sprintTarget = this.isSprinting ? 1 : 0;
+    this.sigSprintLoad += (sprintTarget - this.sigSprintLoad) * (1 - Math.exp(-dt * 0.24));
+
+    this.quickTurnDebounce = Math.max(0, this.quickTurnDebounce - dt);
+    this.lookBehindDebounce = Math.max(0, this.lookBehindDebounce - dt);
+    let dyaw = ((this.yaw - this.prevSampleYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    this.prevSampleYaw = this.yaw;
+
+    const yawSpeed = dt > 0.001 ? Math.abs(dyaw) / dt : 0;
+    if (yawSpeed > 2.35 && this.quickTurnDebounce <= 0) {
+      this.sigQuickTurns = Math.min(8, this.sigQuickTurns + 1);
+      this.quickTurnDebounce = 0.4;
+    }
+
+    if (this.isMoving && moveForward > 0 && yawSpeed < 1.1) {
+      let hDiff = ((this.yaw - this.referenceHeadingYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (hDiff < -Math.PI) hDiff += Math.PI * 2;
+      this.referenceHeadingYaw += hDiff * Math.min(1, dt * 1.4);
+    } else {
+      let lookDiff = ((this.yaw - this.referenceHeadingYaw + Math.PI) % (Math.PI * 2)) - Math.PI;
+      if (lookDiff < -Math.PI) lookDiff += Math.PI * 2;
+      if (Math.abs(lookDiff) >= 2.05 && this.lookBehindDebounce <= 0) {
+        this.sigLookBehinds = Math.min(6, this.sigLookBehinds + 1);
+        this.lookBehindDebounce = 1.1;
+        this.referenceHeadingYaw = this.yaw;
+      }
+    }
+
+    if (!this.isMoving && yawSpeed < 0.35) {
+      this.sigStillDuration += dt;
+    } else if (this.isMoving) {
+      this.sigStillDuration = 0;
     }
 
     const speed = this.isCrouching ? 1.95 : this.isSprinting ? 5.1 : 3.25;
