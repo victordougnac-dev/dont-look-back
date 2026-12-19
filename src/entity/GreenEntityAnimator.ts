@@ -299,6 +299,7 @@ export class GreenEntityAnimator {
         rHipZ = 0.075;
         rKneeX = 0.48;
         rAnkleX = -0.24;
+        jawTarget = 0.14;
         break;
       }
 
@@ -329,7 +330,7 @@ export class GreenEntityAnimator {
         lKneeX = 0.54;
         rHipX = -0.28;
         rKneeX = 0.54;
-        jawTarget = 0.08;
+        jawTarget = 0.16;
         break;
       }
 
@@ -410,7 +411,7 @@ export class GreenEntityAnimator {
           headRotZ = Math.sin((this.stateTime - 1.4) * 1.4) * 0.22;
         }
 
-        jawTarget = this.customJawOverride !== null ? this.customJawOverride : 0.04;
+        jawTarget = this.customJawOverride !== null ? this.customJawOverride : 0.14;
         break;
       }
 
@@ -540,7 +541,7 @@ export class GreenEntityAnimator {
         rWristX = -Math.sin(beat + 0.5) * 0.26;
         rWristZ = -Math.cos(halfBeat) * 0.22;
 
-        jawTarget = 0.04 + bounce * 0.035;
+        jawTarget = 0.18 + bounce * 0.08;
         break;
       }
 

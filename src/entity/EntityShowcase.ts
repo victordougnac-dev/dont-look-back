@@ -158,8 +158,8 @@ export class EntityShowcase {
     });
 
     uiRoot.querySelector('[data-cam="face"]')?.addEventListener('click', () => {
-      this.orbitDist = 1.05;
-      this.orbitHeight = 1.88;
+      this.orbitDist = 1.24;
+      this.orbitHeight = 2.08;
       this.orbitYaw = 0.08;
     });
 
@@ -242,7 +242,7 @@ export class EntityShowcase {
     this.flickerTubeMat.emissiveIntensity = 1.5 * flick;
 
     // Position orbit camera
-    const lookY = this.orbitDist < 1.5 ? 1.88 : 1.2;
+    const lookY = this.orbitDist < 1.5 ? 2.08 : 1.2;
     this.camera.position.set(
       Math.sin(this.orbitYaw) * this.orbitDist,
       this.orbitHeight,

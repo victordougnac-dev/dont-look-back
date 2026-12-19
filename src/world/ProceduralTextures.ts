@@ -23,46 +23,61 @@ export class ProceduralTextures {
   private static cache = new Map<string, THREE.CanvasTexture>();
 
   static getEntitySkin(): THREE.CanvasTexture {
-    const key = 'entity-skin-v2';
+    const key = 'entity-skin-v4';
     const existing = this.cache.get(key);
     if (existing) return existing;
 
     const [canvas, ctx] = makeCanvas(256);
     const rand = mulberry32(1337);
 
+    // Rich sickly chartreuse-olive base matching the reference photo's alien green without cartoon brightness
     const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#6aa333');
-    grad.addColorStop(0.5, '#4d7c23');
-    grad.addColorStop(1, '#263e11');
+    grad.addColorStop(0, '#6eb42a');
+    grad.addColorStop(0.52, '#4c8219');
+    grad.addColorStop(1, '#21390a');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
 
-    // Mottled sickly blotches
-    for (let i = 0; i < 480; i++) {
+    // Soft organic tonal variation (subtle low-alpha gradients, zero polka-dots)
+    for (let i = 0; i < 90; i++) {
       const x = rand() * 256;
       const y = rand() * 256;
-      const r = 2 + rand() * 14;
-      const dark = rand() > 0.42;
-      ctx.fillStyle = dark
-        ? `rgba(14, 28, 7, ${0.09 + rand() * 0.16})`
-        : `rgba(145, 206, 68, ${0.07 + rand() * 0.12})`;
+      const r = 14 + rand() * 26;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const col = rand() > 0.5 ? '14, 28, 6' : '150, 212, 62';
+      g.addColorStop(0, `rgba(${col}, ${0.06 + rand() * 0.06})`);
+      g.addColorStop(1, `rgba(${col}, 0)`);
+      ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Fine organic veins & stretch creases
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 95; i++) {
+    // Fine bumpy amphibian pebble grain across entire skin
+    for (let i = 0; i < 3200; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const sz = 1 + rand() * 2.1;
+      ctx.fillStyle =
+        rand() > 0.48
+          ? `rgba(10, 22, 4, ${0.12 + rand() * 0.16})`
+          : `rgba(168, 228, 76, ${0.09 + rand() * 0.13})`;
+      ctx.fillRect(x, y, sz, sz);
+    }
+
+    // Subtle bruised reddish-brown horizontal rib striations like the reference torso
+    for (let i = 0; i < 20; i++) {
+      const yBase = 28 + (i / 20) * 196;
       ctx.strokeStyle =
-        rand() > 0.82 ? 'rgba(92, 16, 16, 0.16)' : 'rgba(12, 24, 5, 0.15)';
-      let x = rand() * 256;
-      let y = rand() * 256;
+        i % 2 === 0 ? 'rgba(92, 24, 14, 0.22)' : 'rgba(14, 26, 6, 0.18)';
+      ctx.lineWidth = 1.8 + rand() * 2.2;
       ctx.beginPath();
+      let x = rand() * 40;
+      let y = yBase;
       ctx.moveTo(x, y);
-      for (let s = 0; s < 3; s++) {
-        x += (rand() - 0.5) * 18;
-        y += 6 + rand() * 14;
+      for (let s = 0; s < 5; s++) {
+        x += 34 + rand() * 24;
+        y += (rand() - 0.5) * 10;
         ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -75,20 +90,24 @@ export class ProceduralTextures {
   }
 
   static getEntityBump(): THREE.CanvasTexture {
-    const key = 'entity-bump';
+    const key = 'entity-bump-v3';
     const existing = this.cache.get(key);
     if (existing) return existing;
 
     const [canvas, ctx] = makeCanvas(256);
     const rand = mulberry32(4242);
-    ctx.fillStyle = '#808080';
+    ctx.fillStyle = '#7e7e7e';
     ctx.fillRect(0, 0, 256, 256);
 
-    for (let i = 0; i < 550; i++) {
-      const v = Math.floor(95 + rand() * 70);
-      ctx.fillStyle = `rgba(${v},${v},${v},0.28)`;
+    // Dense fine amphibian pebble bump map (matches the coarse textured green skin in the photo)
+    for (let i = 0; i < 4200; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const r = 0.8 + rand() * 1.9;
+      const v = rand() > 0.46 ? Math.floor(54 + rand() * 38) : Math.floor(158 + rand() * 52);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.36)`;
       ctx.beginPath();
-      ctx.arc(rand() * 256, rand() * 256, 1 + rand() * 6, 0, Math.PI * 2);
+      ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -98,74 +117,72 @@ export class ProceduralTextures {
   }
 
   static getEntityFaceSkin(): THREE.CanvasTexture {
-    const key = 'entity-face-skin-v1';
+    const key = 'entity-face-skin-v3';
     const existing = this.cache.get(key);
     if (existing) return existing;
 
     const [canvas, ctx] = makeCanvas(256);
     const rand = mulberry32(2026);
 
-    // Base mottled sickly olive-green
-    const grad = ctx.createRadialGradient(128, 120, 24, 128, 128, 145);
-    grad.addColorStop(0, '#72ad38');
-    grad.addColorStop(0.55, '#528326');
-    grad.addColorStop(1, '#2a4612');
+    // Reference-matched chartreuse-olive gradient with brighter smooth snout & forehead highlight
+    const grad = ctx.createRadialGradient(128, 118, 14, 128, 128, 150);
+    grad.addColorStop(0, '#7cc632');
+    grad.addColorStop(0.52, '#51871d');
+    grad.addColorStop(1, '#1d3508');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
 
-    // Subtle organic skin mottling & pores
-    for (let i = 0; i < 650; i++) {
+    // Fine pebble grain (zero large dots)
+    for (let i = 0; i < 3600; i++) {
       const x = rand() * 256;
       const y = rand() * 256;
-      const r = 1 + rand() * 6;
+      const sz = 0.9 + rand() * 1.9;
       ctx.fillStyle =
-        rand() > 0.45
-          ? `rgba(14, 28, 6, ${0.06 + rand() * 0.11})`
-          : `rgba(155, 218, 76, ${0.05 + rand() * 0.08})`;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
+        rand() > 0.47
+          ? `rgba(10, 22, 4, ${0.11 + rand() * 0.15})`
+          : `rgba(176, 236, 82, ${0.08 + rand() * 0.12})`;
+      ctx.fillRect(x, y, sz, sz);
     }
 
-    // Natural shadow shading around sunken eye sockets (centered on +Z via offset.x = 0.25)
-    for (const sx of [98, 158]) {
-      const eyeShadow = ctx.createRadialGradient(sx, 112, 5, sx, 112, 28);
-      eyeShadow.addColorStop(0, 'rgba(6, 12, 3, 0.75)');
-      eyeShadow.addColorStop(0.55, 'rgba(10, 18, 5, 0.35)');
+    // Bruised sleepless dark orbital hollows around the giant eyes (UV centered at +Z via offset.x = 0.25)
+    for (const sx of [94, 162]) {
+      const eyeShadow = ctx.createRadialGradient(sx, 102, 10, sx, 102, 34);
+      eyeShadow.addColorStop(0, 'rgba(6, 10, 3, 0.78)');
+      eyeShadow.addColorStop(0.58, 'rgba(24, 18, 8, 0.36)');
       eyeShadow.addColorStop(1, 'rgba(10, 18, 5, 0)');
       ctx.fillStyle = eyeShadow;
       ctx.beginPath();
-      ctx.arc(sx, 112, 28, 0, Math.PI * 2);
+      ctx.arc(sx, 102, 34, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Smooth elliptical nasal bridge & under-nose contour (no hard edges)
-    const noseShadow = ctx.createRadialGradient(128, 134, 2, 128, 134, 20);
-    noseShadow.addColorStop(0, 'rgba(14, 24, 6, 0.24)');
-    noseShadow.addColorStop(1, 'rgba(14, 24, 6, 0)');
-    ctx.fillStyle = noseShadow;
+    // Smooth bright-green snout bridge highlight between eyes down to wide smile
+    const snoutHighlight = ctx.createRadialGradient(128, 130, 4, 128, 130, 28);
+    snoutHighlight.addColorStop(0, 'rgba(175, 234, 78, 0.34)');
+    snoutHighlight.addColorStop(1, 'rgba(120, 190, 45, 0)');
+    ctx.fillStyle = snoutHighlight;
     ctx.beginPath();
-    ctx.arc(128, 134, 20, 0, Math.PI * 2);
+    ctx.arc(128, 130, 28, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle cheekbone highlight & hollow cheek shading
-    for (const cx of [90, 166]) {
-      const cheekGrad = ctx.createRadialGradient(cx, 144, 3, cx, 144, 22);
-      cheekGrad.addColorStop(0, 'rgba(135, 202, 66, 0.2)');
-      cheekGrad.addColorStop(1, 'rgba(18, 34, 8, 0)');
-      ctx.fillStyle = cheekGrad;
+    // Subtle gaunt bruised cheek hollows & smile-corner creases
+    for (const side of [-1, 1]) {
+      const cx = 128 + side * 42;
+      const cheekShadow = ctx.createRadialGradient(cx, 146, 3, cx, 146, 22);
+      cheekShadow.addColorStop(0, 'rgba(56, 18, 11, 0.26)');
+      cheekShadow.addColorStop(1, 'rgba(18, 34, 8, 0)');
+      ctx.fillStyle = cheekShadow;
       ctx.beginPath();
-      ctx.arc(cx, 144, 22, 0, Math.PI * 2);
+      ctx.arc(cx, 146, 22, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Soft smile crease shadow (muted dark crimson-brown, non-gore)
-    ctx.strokeStyle = 'rgba(38, 10, 10, 0.34)';
+    ctx.strokeStyle = 'rgba(24, 8, 6, 0.42)';
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(92, 158);
-    ctx.quadraticCurveTo(128, 174, 164, 158);
+    ctx.moveTo(80, 152);
+    ctx.quadraticCurveTo(128, 178, 176, 152);
     ctx.stroke();
 
     const tex = new THREE.CanvasTexture(canvas);
@@ -177,33 +194,95 @@ export class ProceduralTextures {
   }
 
   static getEntityFaceBump(): THREE.CanvasTexture {
-    const key = 'entity-face-bump-v1';
+    const key = 'entity-face-bump-v3';
     const existing = this.cache.get(key);
     if (existing) return existing;
 
     const [canvas, ctx] = makeCanvas(256);
     const rand = mulberry32(8181);
-    ctx.fillStyle = '#808080';
+    ctx.fillStyle = '#7e7e7e';
     ctx.fillRect(0, 0, 256, 256);
 
-    // Fine skin pores
-    for (let i = 0; i < 1100; i++) {
-      const v = rand() > 0.5 ? 105 : 148;
-      ctx.fillStyle = `rgba(${v},${v},${v},0.22)`;
-      ctx.fillRect(rand() * 256, rand() * 256, 1.5, 1.5);
+    // Fine coarse pebbled pore skin matching the reference close-up
+    for (let i = 0; i < 4600; i++) {
+      const x = rand() * 256;
+      const y = rand() * 256;
+      const r = 0.75 + rand() * 1.8;
+      const v = rand() > 0.48 ? Math.floor(54 + rand() * 38) : Math.floor(158 + rand() * 52);
+      ctx.fillStyle = `rgba(${v},${v},${v},0.36)`;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
     }
-
-    // Subtle smile & brow wrinkles
-    ctx.strokeStyle = 'rgba(45,45,45,0.45)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(88, 162);
-    ctx.quadraticCurveTo(128, 182, 168, 162);
-    ctx.stroke();
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.wrapS = THREE.RepeatWrapping;
     tex.offset.x = 0.25;
+    this.cache.set(key, tex);
+    return tex;
+  }
+
+  static getEntityEyeTexture(): THREE.CanvasTexture {
+    const key = 'entity-eye-horror-v2';
+    const existing = this.cache.get(key);
+    if (existing) return existing;
+
+    const [canvas, ctx] = makeCanvas(128);
+    const rand = mulberry32(9911);
+
+    // Dark bruised eye socket edge outside front visible hemisphere (r > 26px on 128px equirectangular UV)
+    ctx.fillStyle = '#0e0a08';
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Sickly pale bone-grey sclera spanning visible front eyeball disc (r = 0..24px -> ~135° FOV)
+    const sclGrad = ctx.createRadialGradient(64, 64, 8, 64, 64, 25);
+    sclGrad.addColorStop(0, '#d2cfc0');
+    sclGrad.addColorStop(0.55, '#aba692');
+    sclGrad.addColorStop(0.84, '#5e463a');
+    sclGrad.addColorStop(1, '#120d0a');
+    ctx.fillStyle = sclGrad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bloodshot bruised veins creeping inward across the visible sclera toward the iris
+    for (let i = 0; i < 22; i++) {
+      const a = (i / 22) * Math.PI * 2 + (rand() - 0.5) * 0.16;
+      ctx.strokeStyle = `rgba(122, 22, 18, ${0.42 + rand() * 0.36})`;
+      ctx.lineWidth = 0.7 + rand() * 0.7;
+      ctx.beginPath();
+      let r = 23;
+      let ang = a;
+      ctx.moveTo(64 + Math.cos(ang) * r, 64 + Math.sin(ang) * r);
+      for (let s = 0; s < 3; s++) {
+        r -= 4 + rand() * 1.5;
+        ang += (rand() - 0.5) * 0.24;
+        ctx.lineTo(64 + Math.cos(ang) * r, 64 + Math.sin(ang) * r);
+      }
+      ctx.stroke();
+    }
+
+    // Large uncanny dark-navy-black iris (referencing the photo's big dark irises, shrunk to UV scale)
+    const irisGrad = ctx.createRadialGradient(64, 64, 4, 64, 64, 11.5);
+    irisGrad.addColorStop(0, '#010102');
+    irisGrad.addColorStop(0.66, '#020710');
+    irisGrad.addColorStop(0.9, '#12314e');
+    irisGrad.addColorStop(1, '#040a10');
+    ctx.fillStyle = irisGrad;
+    ctx.beginPath();
+    ctx.arc(64, 64, 11.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dead pitch-black dilated pupil void
+    ctx.fillStyle = '#010102';
+    ctx.beginPath();
+    ctx.arc(64, 64, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.offset.x = 0.25;
+    tex.colorSpace = THREE.SRGBColorSpace;
     this.cache.set(key, tex);
     return tex;
   }
