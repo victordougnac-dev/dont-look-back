@@ -26,6 +26,7 @@ export class IntroSequence {
   private triggeredFlashBlackout = false;
   private triggeredEmptyReturn = false;
   private triggeredSecondApp = false;
+  private triggeredSecondCharge = false;
   private triggeredHardBlack = false;
   private triggeredWakeSound = false;
 
@@ -391,12 +392,12 @@ export class IntroSequence {
         this.audio.updateIntroAudio('title', dt, 10);
       }
     }
-    // PART 4 (17.6 -> 20.1s): Distant corridor silhouette for exactly 0.5s, then exact 2.0-second total blackout
-    else if (t < 20.1) {
+    // PART 4 (17.6 -> 21.04s): 1.0s distant corridor stare -> 0.44s ultra-fast charge -> hard blackout cut right before impact (2.0s)
+    else if (t < 21.04) {
       const p4 = t - 17.6;
 
-      if (p4 < 0.5) {
-        // 0.5s still corridor silhouette staring directly down the corridor
+      if (p4 < 1.0) {
+        // 1.0s still corridor silhouette staring directly down the corridor
         if (!this.triggeredSecondApp) {
           this.triggeredSecondApp = true;
           this.titleEl.style.opacity = '0';
@@ -418,27 +419,62 @@ export class IntroSequence {
           this.camera.position.set(0, 1.48, -3.5);
           this.camera.lookAt(0, 1.25, -23.5);
 
-          this.nearLight.intensity = 0.8;
-          this.farLight.intensity = 1.6;
+          this.nearLight.intensity = 1.2;
+          this.farLight.intensity = 2.2;
           this.corridorEndLight.intensity = 7.5;
           this.audio.playIntroSting();
         }
-        // Keep completely still during the 0.5s corridor reveal
+        // Keep completely still during the 1.0s corridor reveal
         this.animator.setStareTargetAngle(0, 0);
         this.audio.updateIntroAudio('corridor_flash', dt, 20);
+      } else if (p4 < 1.44) {
+        // 0.44s ultra-fast direct charge straight at the screen, cutting to black right before impact!
+        if (!this.triggeredSecondCharge) {
+          this.triggeredSecondCharge = true;
+          this.animator.setCustomHeadTilt(null);
+          this.animator.setCustomJaw(null);
+          this.animator.setMovementSpeed(16.0);
+          this.animator.setState('CHASE', false);
+          this.nearLight.intensity = 3.8;
+          this.farLight.intensity = 3.4;
+          this.audio.playChaseStart();
+          this.audio.playChargeRush();
+        }
+
+        const u = THREE.MathUtils.clamp((p4 - 1.0) / 0.44, 0, 1);
+        const chargeEase = Math.pow(u, 1.75);
+        const entityZ = THREE.MathUtils.lerp(-23.5, -4.65, chargeEase);
+        this.entityModel.rig.root.position.set(0, 0, entityZ);
+
+        // Transition into wide-mouthed clawing jumpscare lunge in the final split-second
+        if (u > 0.78) {
+          this.animator.setState('JUMPSCARE', false);
+        }
+
+        const jitter = u * 0.032;
+        const camX = Math.sin(t * 64) * jitter;
+        const camY = 1.48 + Math.cos(t * 53) * jitter * 0.75;
+        const lookY = THREE.MathUtils.lerp(1.36, 1.84, Math.pow(u, 1.35));
+        this.camera.fov = THREE.MathUtils.lerp(56, 68, u);
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(camX, camY, -3.5);
+        this.camera.lookAt(0, lookY, entityZ);
+
+        this.audio.updateIntroAudio('corridor_flash', dt, Math.max(1.2, Math.abs(entityZ - -3.5)));
       } else {
-        // Exact 2.0-second complete blackout (18.10s -> 20.10s)
+        // Exact 2.0-second complete blackout right before the scare hits (19.04s -> 21.04s)
         if (!this.triggeredHardBlack) {
           this.triggeredHardBlack = true;
           this.blackEl.style.transition = 'none';
           this.blackEl.style.opacity = '1';
           this.titleEl.style.opacity = '0';
           this.entityModel.rig.root.visible = false;
+          this.audio.playBlackoutCut();
         }
         this.audio.updateIntroAudio('black', dt, 20);
       }
     }
-    // PART 5 (20.1s+): Wake-up sound & floor wake-up inside THE INFINITE OFFICES
+    // PART 5 (21.04s+): Wake-up sound & floor wake-up inside THE INFINITE OFFICES
     else {
       if (!this.triggeredWakeSound) {
         this.triggeredWakeSound = true;
