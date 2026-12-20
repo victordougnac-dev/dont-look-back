@@ -3,25 +3,25 @@ import { ProceduralTextures } from '../world/ProceduralTextures';
 import { GraphicsQuality } from '../types';
 
 export interface ArmRig {
-  shoulder: THREE.Group;
-  elbow: THREE.Group;
-  wrist: THREE.Group;
+  shoulder: THREE.Bone;
+  elbow: THREE.Bone;
+  wrist: THREE.Bone;
   fingers: THREE.Group[];
 }
 
 export interface LegRig {
-  hip: THREE.Group;
-  knee: THREE.Group;
-  ankle: THREE.Group;
+  hip: THREE.Bone;
+  knee: THREE.Bone;
+  ankle: THREE.Bone;
 }
 
 export interface GreenEntityRig {
   root: THREE.Group;
-  pelvis: THREE.Group;
-  spine: THREE.Group;
-  chest: THREE.Group;
-  neck: THREE.Group;
-  head: THREE.Group;
+  pelvis: THREE.Bone;
+  spine: THREE.Bone;
+  chest: THREE.Bone;
+  neck: THREE.Bone;
+  head: THREE.Bone;
   browPivot: THREE.Group;
   jawPivot: THREE.Group;
   leftEyePivot: THREE.Group;
@@ -32,6 +32,497 @@ export interface GreenEntityRig {
   rightLeg: LegRig;
   skinMaterial: THREE.MeshStandardMaterial;
   allFadeMaterials: THREE.Material[];
+}
+
+interface TubeRing {
+  center: THREE.Vector3;
+  rx: number;
+  rz: number;
+  tangent?: THREE.Vector3;
+  boneIndices: [number, number, number, number];
+  boneWeights: [number, number, number, number];
+  deform?: (theta: number, localX: number, localZ: number) => [number, number];
+}
+
+function hermite01(t: number): number {
+  const c = THREE.MathUtils.clamp(t, 0, 1);
+  return c * c * (3 - 2 * c);
+}
+
+function blendTwoBones(
+  boneA: number,
+  boneB: number,
+  t: number
+): { indices: [number, number, number, number]; weights: [number, number, number, number] } {
+  const wB = hermite01(t);
+  const wA = 1 - wB;
+  return {
+    indices: [boneA, boneB, 0, 0],
+    weights: [wA, wB, 0, 0],
+  };
+}
+
+function createSeamlessSkinnedBodyGeometry(radialTrunk = 18, radialLimb = 10): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  const indices: number[] = [];
+
+  const appendTube = (rings: TubeRing[], segs: number, capStart = true, capEnd = true): void => {
+    const baseVertex = positions.length / 3;
+    const stride = segs + 1;
+
+    const upFallback = new THREE.Vector3(0, 0, 1);
+    const tangent = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const forward = new THREE.Vector3();
+
+    for (let r = 0; r < rings.length; r++) {
+      const ring = rings[r];
+      if (ring.tangent) {
+        tangent.copy(ring.tangent).normalize();
+      } else if (r === 0) {
+        tangent.subVectors(rings[1].center, ring.center).normalize();
+      } else if (r === rings.length - 1) {
+        tangent.subVectors(ring.center, rings[r - 1].center).normalize();
+      } else {
+        tangent.subVectors(rings[r + 1].center, rings[r - 1].center).normalize();
+      }
+
+      // Consistent right/forward basis without twist
+      right.crossVectors(tangent, upFallback);
+      if (right.lengthSq() < 1e-4) {
+        right.set(1, 0, 0);
+      } else {
+        right.normalize();
+      }
+      // Make sure right points roughly +X for vertical upward/downward tubes
+      if (Math.abs(tangent.y) > 0.7 && right.x < 0) {
+        right.negate();
+      }
+      forward.crossVectors(right, tangent).normalize();
+
+      const vCoord = r / Math.max(1, rings.length - 1);
+      for (let s = 0; s <= segs; s++) {
+        const theta = (s / segs) * Math.PI * 2;
+        let lx = Math.cos(theta) * ring.rx;
+        let lz = Math.sin(theta) * ring.rz;
+        if (ring.deform) {
+          const [dx, dz] = ring.deform(theta, lx, lz);
+          lx += dx;
+          lz += dz;
+        }
+
+        const vx = ring.center.x + right.x * lx + forward.x * lz;
+        const vy = ring.center.y + right.y * lx + forward.y * lz;
+        const vz = ring.center.z + right.z * lx + forward.z * lz;
+
+        positions.push(vx, vy, vz);
+        uvs.push(s / segs, vCoord);
+        skinIndices.push(...ring.boneIndices);
+        skinWeights.push(...ring.boneWeights);
+      }
+    }
+
+    for (let r = 0; r < rings.length - 1; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = baseVertex + r * stride + s;
+        const b = a + 1;
+        const c = baseVertex + (r + 1) * stride + s;
+        const d = c + 1;
+        indices.push(a, c, b);
+        indices.push(b, c, d);
+      }
+    }
+
+    if (capStart) {
+      const startCenterIdx = positions.length / 3;
+      const first = rings[0];
+      positions.push(first.center.x, first.center.y, first.center.z);
+      uvs.push(0.5, 0);
+      skinIndices.push(...first.boneIndices);
+      skinWeights.push(...first.boneWeights);
+      for (let s = 0; s < segs; s++) {
+        indices.push(startCenterIdx, baseVertex + s, baseVertex + s + 1);
+      }
+    }
+
+    if (capEnd) {
+      const endCenterIdx = positions.length / 3;
+      const last = rings[rings.length - 1];
+      const lastRingStart = baseVertex + (rings.length - 1) * stride;
+      positions.push(last.center.x, last.center.y, last.center.z);
+      uvs.push(0.5, 1);
+      skinIndices.push(...last.boneIndices);
+      skinWeights.push(...last.boneWeights);
+      for (let s = 0; s < segs; s++) {
+        indices.push(endCenterIdx, lastRingStart + s + 1, lastRingStart + s);
+      }
+    }
+  };
+
+  // Bone indices:
+  // 0 pelvis, 1 spine, 2 chest, 3 neck, 4 head
+  // 5 lShoulder, 6 lElbow, 7 lWrist
+  // 8 rShoulder, 9 rElbow, 10 rWrist
+  // 11 lHip, 12 lKnee, 13 lAnkle
+  // 14 rHip, 15 rKnee, 16 rAnkle
+
+  // 1. CONTINUOUS TRUNK: pelvis saddle -> slender waist -> ribcage -> trapezius -> neck -> skull base
+  const trunkProfiles: Array<{
+    y: number;
+    z: number;
+    rx: number;
+    rz: number;
+  }> = [
+    { y: 1.072, z: 0.0, rx: 0.044, rz: 0.036 },
+    { y: 1.105, z: 0.0, rx: 0.082, rz: 0.058 },
+    { y: 1.148, z: 0.0, rx: 0.104, rz: 0.068 },
+    { y: 1.195, z: 0.002, rx: 0.094, rz: 0.064 },
+    { y: 1.245, z: 0.002, rx: 0.072, rz: 0.052 },
+    { y: 1.305, z: 0.004, rx: 0.061, rz: 0.046 },
+    { y: 1.375, z: 0.004, rx: 0.066, rz: 0.049 },
+    { y: 1.445, z: 0.005, rx: 0.084, rz: 0.058 },
+    { y: 1.515, z: 0.006, rx: 0.108, rz: 0.07 },
+    { y: 1.585, z: 0.006, rx: 0.124, rz: 0.077 },
+    { y: 1.655, z: 0.004, rx: 0.132, rz: 0.078 },
+    { y: 1.705, z: 0.006, rx: 0.106, rz: 0.064 },
+    { y: 1.745, z: 0.01, rx: 0.066, rz: 0.049 },
+    { y: 1.778, z: 0.012, rx: 0.046, rz: 0.044 },
+    { y: 1.825, z: 0.016, rx: 0.04, rz: 0.04 },
+    { y: 1.882, z: 0.022, rx: 0.036, rz: 0.036 },
+  ];
+
+  const trunkRings: TubeRing[] = trunkProfiles.map((p) => {
+    let b;
+    if (p.y < 1.25) {
+      b = blendTwoBones(0, 1, (p.y - 1.15) / 0.1);
+    } else if (p.y < 1.53) {
+      b = blendTwoBones(1, 2, (p.y - 1.32) / 0.2);
+    } else if (p.y < 1.79) {
+      b = blendTwoBones(2, 3, (p.y - 1.67) / 0.12);
+    } else {
+      b = blendTwoBones(3, 4, (p.y - 1.79) / 0.09);
+    }
+    return {
+      center: new THREE.Vector3(0, p.y, p.z),
+      rx: p.rx,
+      rz: p.rz,
+      boneIndices: b.indices,
+      boneWeights: b.weights,
+      deform: (theta, lx, lz) => {
+        let dx = 0;
+        let dz = 0;
+        // Subtle organic ribcage contour on front torso
+        if (lz > 0.01 && p.y > 1.42 && p.y < 1.64) {
+          dz += Math.sin((p.y - 1.42) * 84) * 0.0038 * Math.min(1, lz / 0.05);
+        }
+        // Smooth gentle clavicles & spine groove
+        if (Math.abs(Math.sin(theta)) > 0.7 && p.y > 1.25 && p.y < 1.7 && lz < 0) {
+          dz += 0.003 * (1 - Math.abs(lx) / Math.max(0.03, p.rx));
+        }
+        return [dx, dz];
+      },
+    };
+  });
+  appendTube(trunkRings, radialTrunk, true, true);
+
+  // 2. CONTINUOUS ARMS: nested inside upper chest -> deltoid arch -> bicep -> elbow -> forearm -> wrist -> sculpted palm
+  for (const side of [-1, 1] as const) {
+    const shBone = side === -1 ? 5 : 8;
+    const elBone = side === -1 ? 6 : 9;
+    const wrBone = side === -1 ? 7 : 10;
+    const chestBone = 2;
+
+    const armSpecs: Array<{
+      x: number;
+      y: number;
+      rx: number;
+      rz: number;
+      t: [number, number, number];
+      blend: { indices: [number, number, number, number]; weights: [number, number, number, number] };
+    }> = [
+      // Anchored deep inside chest shoulder so deltoid flesh stretches continuously with ZERO seams
+      {
+        x: side * 0.088,
+        y: 1.685,
+        rx: 0.054,
+        rz: 0.054,
+        t: [side * 0.92, 0.36, 0],
+        blend: blendTwoBones(chestBone, shBone, 0.0),
+      },
+      {
+        x: side * 0.122,
+        y: 1.718,
+        rx: 0.044,
+        rz: 0.043,
+        t: [side * 0.85, -0.45, 0],
+        blend: blendTwoBones(chestBone, shBone, 0.42),
+      },
+      {
+        x: side * 0.146,
+        y: 1.685,
+        rx: 0.034,
+        rz: 0.033,
+        t: [side * 0.35, -0.94, 0],
+        blend: blendTwoBones(chestBone, shBone, 0.82),
+      },
+      {
+        x: side * 0.148,
+        y: 1.615,
+        rx: 0.028,
+        rz: 0.027,
+        t: [0, -1, 0],
+        blend: blendTwoBones(chestBone, shBone, 1.0),
+      },
+      {
+        x: side * 0.146,
+        y: 1.46,
+        rx: 0.024,
+        rz: 0.023,
+        t: [0, -1, 0],
+        blend: blendTwoBones(shBone, elBone, 0.0),
+      },
+      // Smooth continuous elbow flex region (y = 1.25)
+      {
+        x: side * 0.145,
+        y: 1.32,
+        rx: 0.022,
+        rz: 0.022,
+        t: [0, -1, 0],
+        blend: blendTwoBones(shBone, elBone, 0.18),
+      },
+      {
+        x: side * 0.145,
+        y: 1.25,
+        rx: 0.024,
+        rz: 0.024,
+        t: [0, -1, 0],
+        blend: blendTwoBones(shBone, elBone, 0.52),
+      },
+      {
+        x: side * 0.145,
+        y: 1.18,
+        rx: 0.023,
+        rz: 0.022,
+        t: [0, -1, 0],
+        blend: blendTwoBones(shBone, elBone, 0.86),
+      },
+      // Tapered muscular forearm down to wrist (y = 0.73)
+      {
+        x: side * 0.145,
+        y: 1.02,
+        rx: 0.021,
+        rz: 0.02,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 0.0),
+      },
+      {
+        x: side * 0.145,
+        y: 0.84,
+        rx: 0.017,
+        rz: 0.016,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 0.06),
+      },
+      {
+        x: side * 0.145,
+        y: 0.765,
+        rx: 0.016,
+        rz: 0.015,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 0.35),
+      },
+      {
+        x: side * 0.145,
+        y: 0.72,
+        rx: 0.017,
+        rz: 0.014,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 0.82),
+      },
+      // Sculpted flattened organic palm replacing rectangular BoxGeometry!
+      {
+        x: side * 0.145,
+        y: 0.682,
+        rx: 0.025,
+        rz: 0.011,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 1.0),
+      },
+      {
+        x: side * 0.145,
+        y: 0.642,
+        rx: 0.022,
+        rz: 0.009,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 1.0),
+      },
+      {
+        x: side * 0.145,
+        y: 0.625,
+        rx: 0.011,
+        rz: 0.005,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 1.0),
+      },
+    ];
+
+    const armRings: TubeRing[] = armSpecs.map((a) => ({
+      center: new THREE.Vector3(a.x, a.y, 0),
+      rx: a.rx,
+      rz: a.rz,
+      tangent: new THREE.Vector3(a.t[0], a.t[1], a.t[2]).normalize(),
+      boneIndices: a.blend.indices,
+      boneWeights: a.blend.weights,
+    }));
+    appendTube(armRings, radialLimb, true, true);
+  }
+
+  // 3. CONTINUOUS LEGS: nested inside pelvis hip basin -> sculpted thigh -> knee -> calf -> ankle -> rounded heel
+  for (const side of [-1, 1] as const) {
+    const pelvisBone = 0;
+    const hipBone = side === -1 ? 11 : 14;
+    const kneeBone = side === -1 ? 12 : 15;
+    const ankleBone = side === -1 ? 13 : 16;
+
+    const legSpecs: Array<{
+      x: number;
+      y: number;
+      rx: number;
+      rz: number;
+      t: [number, number, number];
+      blend: { indices: [number, number, number, number]; weights: [number, number, number, number] };
+    }> = [
+      // Nested organically inside pelvis hip basin so thigh stretches directly out of hips
+      {
+        x: side * 0.036,
+        y: 1.182,
+        rx: 0.06,
+        rz: 0.055,
+        t: [side * 0.45, -0.89, 0],
+        blend: blendTwoBones(pelvisBone, hipBone, 0.0),
+      },
+      {
+        x: side * 0.064,
+        y: 1.142,
+        rx: 0.052,
+        rz: 0.049,
+        t: [side * 0.28, -0.96, 0],
+        blend: blendTwoBones(pelvisBone, hipBone, 0.48),
+      },
+      {
+        x: side * 0.072,
+        y: 1.07,
+        rx: 0.047,
+        rz: 0.046,
+        t: [0, -1, 0],
+        blend: blendTwoBones(pelvisBone, hipBone, 0.88),
+      },
+      {
+        x: side * 0.072,
+        y: 0.92,
+        rx: 0.042,
+        rz: 0.042,
+        t: [0, -1, 0],
+        blend: blendTwoBones(hipBone, kneeBone, 0.0),
+      },
+      {
+        x: side * 0.072,
+        y: 0.72,
+        rx: 0.037,
+        rz: 0.037,
+        t: [0, -1, 0],
+        blend: blendTwoBones(hipBone, kneeBone, 0.0),
+      },
+      // Smooth continuous knee bend (y = 0.57)
+      {
+        x: side * 0.072,
+        y: 0.635,
+        rx: 0.037,
+        rz: 0.038,
+        t: [0, -1, 0],
+        blend: blendTwoBones(hipBone, kneeBone, 0.2),
+      },
+      {
+        x: side * 0.072,
+        y: 0.57,
+        rx: 0.039,
+        rz: 0.04,
+        t: [0, -1, 0],
+        blend: blendTwoBones(hipBone, kneeBone, 0.52),
+      },
+      {
+        x: side * 0.072,
+        y: 0.505,
+        rx: 0.037,
+        rz: 0.038,
+        t: [0, -1, 0],
+        blend: blendTwoBones(hipBone, kneeBone, 0.85),
+      },
+      // Sculpted calf contour -> slender shin -> ankle -> rounded heel (y = 0.03)
+      {
+        x: side * 0.072,
+        y: 0.41,
+        rx: 0.035,
+        rz: 0.036,
+        t: [0, -1, 0],
+        blend: blendTwoBones(kneeBone, ankleBone, 0.0),
+      },
+      {
+        x: side * 0.072,
+        y: 0.24,
+        rx: 0.027,
+        rz: 0.027,
+        t: [0, -1, 0],
+        blend: blendTwoBones(kneeBone, ankleBone, 0.0),
+      },
+      {
+        x: side * 0.072,
+        y: 0.095,
+        rx: 0.023,
+        rz: 0.023,
+        t: [0, -1, 0],
+        blend: blendTwoBones(kneeBone, ankleBone, 0.25),
+      },
+      {
+        x: side * 0.072,
+        y: 0.04,
+        rx: 0.024,
+        rz: 0.025,
+        t: [0, -1, 0],
+        blend: blendTwoBones(kneeBone, ankleBone, 0.85),
+      },
+      {
+        x: side * 0.072,
+        y: 0.015,
+        rx: 0.022,
+        rz: 0.024,
+        t: [0, -1, 0],
+        blend: blendTwoBones(kneeBone, ankleBone, 1.0),
+      },
+    ];
+
+    const legRings: TubeRing[] = legSpecs.map((l) => ({
+      center: new THREE.Vector3(l.x, l.y, 0),
+      rx: l.rx,
+      rz: l.rz,
+      tangent: new THREE.Vector3(l.t[0], l.t[1], l.t[2]).normalize(),
+      boneIndices: l.blend.indices,
+      boneWeights: l.blend.weights,
+    }));
+    appendTube(legRings, radialLimb, true, true);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+  geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function createCoherentSkullGeometry(): THREE.BufferGeometry {
@@ -173,79 +664,6 @@ function createCoherentJawGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-function createSculptedPelvisGeometry(): THREE.BufferGeometry {
-  // Continuous organic hip-basin & groin saddle so thighs emerge seamlessly from bottom-sides
-  const geo = new THREE.SphereGeometry(0.098, 18, 14);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-
-    x *= 1.08;
-    y *= 1.14;
-    z *= 0.72;
-
-    // Slightly flare outer hip sockets around y = -0.02, taper cleanly at top waist & bottom crotch
-    if (y > 0.02) {
-      const topT = Math.min(1, (y - 0.02) / 0.09);
-      x *= 1.0 - topT * 0.28;
-    } else if (y < -0.03) {
-      const botT = Math.min(1, (-y - 0.03) / 0.08);
-      x *= 1.0 - botT * 0.14;
-      z *= 1.0 - botT * 0.12;
-    }
-
-    pos.setXYZ(i, x, y, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function createSculptedChestGeometry(radialSegs: number): THREE.BufferGeometry {
-  // Slim alien torso with smoothly rounded shoulders tapering down into waist & neck (215332.png)
-  const geo = new THREE.CylinderGeometry(0.118, 0.056, 0.28, radialSegs + 6, 16);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-
-    x *= 1.12;
-    z *= 0.72;
-
-    // Smooth dome-like shoulder/clavicle taper at top (no sharp cylinder cap)
-    if (y > 0.075) {
-      const topT = Math.min(1, (y - 0.075) / 0.065);
-      const shrink = 1.0 - Math.pow(topT, 1.4) * 0.48;
-      x *= shrink;
-      z *= shrink;
-    }
-
-    // Subtle organic rib ripples across upper/mid front chest
-    if (z > 0.01 && y > -0.09 && y < 0.08) {
-      const ribWave = Math.sin((y + 0.09) * 82) * 0.004;
-      const frontFade = Math.min(1, z / 0.05);
-      z += ribWave * frontFade;
-    }
-
-    pos.setXYZ(i, x, y, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-function createTaperedLimb(
-  topRadius: number,
-  bottomRadius: number,
-  length: number,
-  radialSegments = 8
-): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(topRadius, bottomRadius, length, radialSegments, 1);
-  geo.translate(0, -length / 2, 0);
-  return geo;
-}
-
 export class GreenEntityModel {
   readonly rig: GreenEntityRig;
   private tempVec = new THREE.Vector3();
@@ -258,6 +676,7 @@ export class GreenEntityModel {
 
   private catchlightMat: THREE.MeshBasicMaterial;
   private horrorEyeOverlayMat: THREE.MeshStandardMaterial;
+  private detailSkinMaterial: THREE.MeshStandardMaterial;
   private faceMaterial: THREE.MeshStandardMaterial;
   private darkSocketMat: THREE.MeshStandardMaterial;
   private innerMouthBackdrop: THREE.Mesh;
@@ -266,7 +685,8 @@ export class GreenEntityModel {
 
   constructor(quality: GraphicsQuality = 'medium') {
     this.quality = quality;
-    const segs = quality === 'low' ? 7 : 10;
+    const radialTrunk = quality === 'low' ? 14 : 18;
+    const radialLimb = quality === 'low' ? 8 : 11;
     const skinTex = ProceduralTextures.getEntitySkin();
     const skinBump = quality !== 'low' ? ProceduralTextures.getEntityBump() : null;
     const faceTex = ProceduralTextures.getEntityFaceSkin();
@@ -282,6 +702,10 @@ export class GreenEntityModel {
       roughness: 0.44,
       metalness: 0.04,
     });
+
+    // Separate non-skinned clone for rigid details (jaw, fingers, feet/toes) for clean driver compatibility
+    const detailSkinMaterial = skinMaterial.clone();
+    this.detailSkinMaterial = detailSkinMaterial;
 
     const faceMaterial = new THREE.MeshStandardMaterial({
       map: faceTex,
@@ -341,6 +765,7 @@ export class GreenEntityModel {
 
     const allFadeMaterials: THREE.Material[] = [
       skinMaterial,
+      detailSkinMaterial,
       faceMaterial,
       darkSocketMat,
       eyeMat,
@@ -350,74 +775,30 @@ export class GreenEntityModel {
       toothMat,
     ];
 
+    // Build root & bone skeleton at scale (1, 1, 1) so bind matrices are exact in root space
     const root = new THREE.Group();
     root.name = 'TheGreenEntity';
-    root.scale.set(1.13, 1.13, 1.13);
 
-    // Sculpted organic pelvis dome so waist & thighs emerge seamlessly with zero gaps
-    const pelvis = new THREE.Group();
+    const pelvis = new THREE.Bone();
     pelvis.position.set(0, 1.18, 0);
     root.add(pelvis);
 
-    const pelvisMesh = new THREE.Mesh(
-      createSculptedPelvisGeometry(),
-      skinMaterial
-    );
-    pelvisMesh.position.set(0, -0.005, 0);
-    pelvis.add(pelvisMesh);
-
-    const spine = new THREE.Group();
+    const spine = new THREE.Bone();
     spine.position.set(0, 0.06, 0);
     pelvis.add(spine);
 
-    // Smooth waist capsule overlapping into both pelvis & chest (no sharp cylinder seam)
-    const waistMesh = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.056, 0.25, 4, segs),
-      skinMaterial
-    );
-    waistMesh.position.set(0, 0.13, 0);
-    waistMesh.scale.set(1.08, 1, 0.74);
-    spine.add(waistMesh);
-
-    const chest = new THREE.Group();
+    const chest = new THREE.Bone();
     chest.position.set(0, 0.255, 0);
     spine.add(chest);
 
-    const chestMesh = new THREE.Mesh(
-      createSculptedChestGeometry(segs),
-      skinMaterial
-    );
-    chestMesh.position.set(0, 0.135, 0);
-    chest.add(chestMesh);
-
-    // Sloped organic trapezius / shoulder bridge connecting neck gently down into each shoulder socket
-    for (const side of [-1, 1] as const) {
-      const trap = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.032, 0.145, 4, segs),
-        skinMaterial
-      );
-      trap.rotation.z = side * (Math.PI / 2 - 0.22);
-      trap.position.set(side * 0.088, 0.246, 0);
-      chest.add(trap);
-    }
-
-    const neck = new THREE.Group();
+    const neck = new THREE.Bone();
     neck.position.set(0, 0.265, 0.01);
     neck.rotation.order = 'YXZ';
     chest.add(neck);
 
-    const neckMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.036, 0.048, 0.135, segs + 2),
-      skinMaterial
-    );
-    neckMesh.position.set(0, 0.056, 0);
-    neck.add(neckMesh);
-
-    // Sleek reference-proportioned head (~0.29m wide vs ~0.34m shoulders, NOT giant bobblehead)
-    const head = new THREE.Group();
+    const head = new THREE.Bone();
     head.position.set(0, 0.115, 0.014);
     head.rotation.order = 'YXZ';
-    head.scale.set(1.0, 1.0, 1.0);
     neck.add(head);
 
     const skullMesh = new THREE.Mesh(createCoherentSkullGeometry(), faceMaterial);
@@ -514,7 +895,7 @@ export class GreenEntityModel {
     jawBlackInterior.position.set(0, -0.003, 0.038);
     jawPivot.add(jawBlackInterior);
 
-    const lowerJawMesh = new THREE.Mesh(createCoherentJawGeometry(), skinMaterial);
+    const lowerJawMesh = new THREE.Mesh(createCoherentJawGeometry(), detailSkinMaterial);
     lowerJawMesh.position.set(0, -0.024, 0.046);
     jawPivot.add(lowerJawMesh);
 
@@ -536,90 +917,49 @@ export class GreenEntityModel {
       lowerTeethGroup.add(tooth);
     }
 
-    // Long slender alien arms connected cleanly via rounded shoulder spheres
-    const buildArm = (side: -1 | 1): ArmRig => {
-      const shoulder = new THREE.Group();
-      shoulder.position.set(side * 0.168, 0.236, 0);
+    // Arm bone chains (mesh comes from seamless SkinnedMesh; fingers attach cleanly into sculpted palm)
+    const buildArmBones = (side: -1 | 1): ArmRig => {
+      const shoulder = new THREE.Bone();
+      shoulder.position.set(side * 0.145, 0.225, 0);
       shoulder.rotation.order = 'ZYX';
       chest.add(shoulder);
 
-      const shoulderJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.033, 8, 7),
-        skinMaterial
-      );
-      shoulder.add(shoulderJoint);
-
-      const upperArmLen = 0.48;
-      const upperArm = new THREE.Mesh(
-        createTaperedLimb(0.027, 0.02, upperArmLen, segs),
-        skinMaterial
-      );
-      shoulder.add(upperArm);
-
-      const elbow = new THREE.Group();
-      elbow.position.set(0, -upperArmLen, 0);
+      const elbow = new THREE.Bone();
+      elbow.position.set(0, -0.47, 0);
       elbow.rotation.order = 'ZYX';
       shoulder.add(elbow);
 
-      const elbowJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.024, 7, 6),
-        skinMaterial
-      );
-      elbow.add(elbowJoint);
-
-      const forearmLen = 0.53;
-      const forearm = new THREE.Mesh(
-        createTaperedLimb(0.021, 0.015, forearmLen, segs),
-        skinMaterial
-      );
-      elbow.add(forearm);
-
-      const wrist = new THREE.Group();
-      wrist.position.set(0, -forearmLen, 0);
+      const wrist = new THREE.Bone();
+      wrist.position.set(0, -0.52, 0);
       wrist.rotation.order = 'ZYX';
       elbow.add(wrist);
 
-      const wristJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.016, 6, 5),
-        skinMaterial
-      );
-      wrist.add(wristJoint);
-
-      const palm = new THREE.Mesh(
-        new THREE.BoxGeometry(0.044, 0.094, 0.018),
-        skinMaterial
-      );
-      palm.position.set(0, -0.046, 0);
-      wrist.add(palm);
-
       const fingers: THREE.Group[] = [];
-      const fingerOffsets = [-0.018, -0.005, 0.008, 0.022];
-      const fingerLengths = [0.138, 0.165, 0.148, 0.108];
+      const fingerOffsets = [-0.014, -0.004, 0.006, 0.017];
+      const fingerLengths = [0.128, 0.152, 0.136, 0.098];
       for (let f = 0; f < 4; f++) {
         const fingerGroup = new THREE.Group();
         const isThumb = f === 3;
         fingerGroup.position.set(
-          isThumb ? side * -0.024 : fingerOffsets[f] * side,
-          isThumb ? -0.044 : -0.09,
-          isThumb ? 0.012 : 0
+          isThumb ? side * -0.022 : fingerOffsets[f] * side,
+          isThumb ? -0.044 : -0.092,
+          isThumb ? 0.009 : 0
         );
-        if (isThumb) {
-          fingerGroup.rotation.z = side * -0.5;
-        } else {
-          fingerGroup.rotation.z = (f - 1) * side * 0.11;
-        }
+        fingerGroup.rotation.z = isThumb ? side * -0.5 : (f - 1) * side * 0.11;
+
         const seg1 = new THREE.Mesh(
-          createTaperedLimb(0.0072, 0.0052, fingerLengths[f] * 0.58, 5),
-          skinMaterial
+          new THREE.CapsuleGeometry(0.0056, fingerLengths[f] * 0.5, 3, 5),
+          detailSkinMaterial
         );
+        seg1.position.set(0, -fingerLengths[f] * 0.26, 0);
         seg1.rotation.x = 0.16;
         fingerGroup.add(seg1);
 
         const seg2 = new THREE.Mesh(
-          createTaperedLimb(0.0052, 0.003, fingerLengths[f] * 0.48, 5),
-          skinMaterial
+          new THREE.CapsuleGeometry(0.004, fingerLengths[f] * 0.42, 3, 5),
+          detailSkinMaterial
         );
-        seg2.position.set(0, -fingerLengths[f] * 0.56, 0.012);
+        seg2.position.set(0, -fingerLengths[f] * 0.72, 0.012);
         seg2.rotation.x = 0.36;
         fingerGroup.add(seg2);
 
@@ -630,77 +970,44 @@ export class GreenEntityModel {
       return { shoulder, elbow, wrist, fingers };
     };
 
-    const leftArm = buildArm(-1);
-    const rightArm = buildArm(1);
+    const leftArm = buildArmBones(-1);
+    const rightArm = buildArmBones(1);
 
-    // Legs seated INSIDE pelvis sides via rounded hip spheres + knees + rounded ankles -> zero gaps!
-    const buildLeg = (side: -1 | 1): LegRig => {
-      const hip = new THREE.Group();
-      hip.position.set(side * 0.068, -0.036, 0);
+    // Leg bone chains (thighs & calves come from seamless SkinnedMesh; sculpted foot & splayed toes attach cleanly at ankle)
+    const buildLegBones = (side: -1 | 1): LegRig => {
+      const hip = new THREE.Bone();
+      hip.position.set(side * 0.072, -0.04, 0);
       hip.rotation.order = 'ZYX';
       pelvis.add(hip);
 
-      const hipJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.05, 10, 8),
-        skinMaterial
-      );
-      hip.add(hipJoint);
-
-      const thighLen = 0.62;
-      const thigh = new THREE.Mesh(
-        createTaperedLimb(0.048, 0.034, thighLen, segs),
-        skinMaterial
-      );
-      hip.add(thigh);
-
-      const knee = new THREE.Group();
-      knee.position.set(0, -thighLen, 0);
+      const knee = new THREE.Bone();
+      knee.position.set(0, -0.57, 0);
       hip.add(knee);
 
-      const kneeJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.037, 8, 7),
-        skinMaterial
-      );
-      knee.add(kneeJoint);
-
-      const shinLen = 0.63;
-      const shin = new THREE.Mesh(
-        createTaperedLimb(0.034, 0.022, shinLen, segs),
-        skinMaterial
-      );
-      knee.add(shin);
-
-      const ankle = new THREE.Group();
-      ankle.position.set(0, -shinLen, 0);
+      const ankle = new THREE.Bone();
+      ankle.position.set(0, -0.54, 0);
       knee.add(ankle);
 
-      const ankleJoint = new THREE.Mesh(
-        new THREE.SphereGeometry(0.024, 7, 6),
-        skinMaterial
-      );
-      ankle.add(ankleJoint);
-
-      // Organic rounded midfoot & heel capsule flowing into the 4 splayed toes
+      // Organic midfoot flowing smoothly from the skinned ankle into the 4 splayed toes
       const foot = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.024, 0.135, 4, 7),
-        skinMaterial
+        new THREE.CapsuleGeometry(0.023, 0.128, 4, 7),
+        detailSkinMaterial
       );
       foot.rotation.x = Math.PI / 2;
-      foot.scale.set(1.38, 1, 0.68);
-      foot.position.set(0, -0.014, 0.046);
+      foot.scale.set(1.36, 1, 0.66);
+      foot.position.set(0, -0.012, 0.048);
       ankle.add(foot);
 
-      // Four splayed rounded alien toes matching reference full-body shots
-      const toeOffsets = [-0.03, -0.01, 0.01, 0.03];
+      const toeOffsets = [-0.028, -0.009, 0.009, 0.028];
       const toeSpread = [-0.24, -0.08, 0.08, 0.24];
-      const toeLengths = [0.088, 0.102, 0.095, 0.078];
+      const toeLengths = [0.084, 0.098, 0.091, 0.074];
       for (let tIdx = 0; tIdx < 4; tIdx++) {
         const toePivot = new THREE.Group();
-        toePivot.position.set(toeOffsets[tIdx] * side, -0.016, 0.114);
+        toePivot.position.set(toeOffsets[tIdx] * side, -0.014, 0.11);
         toePivot.rotation.y = toeSpread[tIdx] * side;
         const toeMesh = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.01, toeLengths[tIdx], 3, 5),
-          skinMaterial
+          new THREE.CapsuleGeometry(0.0095, toeLengths[tIdx], 3, 5),
+          detailSkinMaterial
         );
         toeMesh.rotation.x = Math.PI / 2;
         toeMesh.position.set(0, 0, toeLengths[tIdx] * 0.45);
@@ -711,8 +1018,43 @@ export class GreenEntityModel {
       return { hip, knee, ankle };
     };
 
-    const leftLeg = buildLeg(-1);
-    const rightLeg = buildLeg(1);
+    const leftLeg = buildLegBones(-1);
+    const rightLeg = buildLegBones(1);
+
+    // Construct SINGLE seamless organic SkinnedMesh bound to all 17 bones
+    const bones: THREE.Bone[] = [
+      pelvis,
+      spine,
+      chest,
+      neck,
+      head,
+      leftArm.shoulder,
+      leftArm.elbow,
+      leftArm.wrist,
+      rightArm.shoulder,
+      rightArm.elbow,
+      rightArm.wrist,
+      leftLeg.hip,
+      leftLeg.knee,
+      leftLeg.ankle,
+      rightLeg.hip,
+      rightLeg.knee,
+      rightLeg.ankle,
+    ];
+
+    const bodySkinnedMesh = new THREE.SkinnedMesh(
+      createSeamlessSkinnedBodyGeometry(radialTrunk, radialLimb),
+      skinMaterial
+    );
+    bodySkinnedMesh.frustumCulled = false;
+    root.add(bodySkinnedMesh);
+
+    root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+    bodySkinnedMesh.bind(skeleton);
+
+    // Apply creature scale AFTER binding so boneInverses stay clean in root-local meters
+    root.scale.set(1.13, 1.13, 1.13);
 
     root.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -762,6 +1104,7 @@ export class GreenEntityModel {
     this.rig.skinMaterial.color
       .setHex(0xb2ee5c)
       .lerp(new THREE.Color(0x9ae44e), m);
+    this.detailSkinMaterial.color.copy(this.rig.skinMaterial.color);
     this.faceMaterial.color
       .setHex(0xb6f260)
       .lerp(new THREE.Color(0x9ee852), m);
@@ -771,6 +1114,7 @@ export class GreenEntityModel {
 
     if (this.quality !== 'low') {
       this.rig.skinMaterial.bumpScale = 0.018 + m * 0.022;
+      this.detailSkinMaterial.bumpScale = this.rig.skinMaterial.bumpScale;
       this.faceMaterial.bumpScale = 0.02 + m * 0.026;
     }
 
