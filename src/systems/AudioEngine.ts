@@ -10,6 +10,7 @@ export class AudioEngine {
   private tensionOsc: OscillatorNode | null = null;
   private tensionGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
+  private screamCurve: Float32Array<ArrayBuffer> | null = null;
 
   private started = false;
   private ambientClankTimer = 9;
@@ -33,9 +34,17 @@ export class AudioEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
+    const limiter = this.ctx.createDynamicsCompressor();
+    limiter.threshold.value = -9;
+    limiter.knee.value = 10;
+    limiter.ratio.value = 10;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.16;
+    limiter.connect(this.ctx.destination);
+
     this.masterGain = this.ctx.createGain();
     this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
-    this.masterGain.connect(this.ctx.destination);
+    this.masterGain.connect(limiter);
 
     this.musicGain = this.ctx.createGain();
     this.musicGain.gain.value = this.musicVolume;
@@ -50,6 +59,15 @@ export class AudioEngine {
     const data = this.noiseBuffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
       data[i] = Math.random() * 2 - 1;
+    }
+
+    // Asymmetric soft vocal overdrive curve for organic screech harmonics
+    const curveLen = 512;
+    const curveBuffer = new ArrayBuffer(curveLen * Float32Array.BYTES_PER_ELEMENT);
+    this.screamCurve = new Float32Array(curveBuffer);
+    for (let i = 0; i < curveLen; i++) {
+      const x = (i * 2) / (curveLen - 1) - 1;
+      this.screamCurve[i] = Math.tanh(x * 3.9 + 0.18 * x * x);
     }
 
     this.startAmbientLayer();
@@ -445,87 +463,199 @@ export class AudioEngine {
 
   playScareSting(intense = false): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(intense ? 1300 : 850, now);
-    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(intense ? 1950 : 950, now);
+    filter.frequency.exponentialRampToValueAtTime(intense ? 920 : 520, now + (intense ? 0.55 : 0.3));
+    filter.Q.value = intense ? 2.2 : 1.1;
 
     const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(intense ? 0.28 : 0.13, now);
-    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + (intense ? 0.7 : 0.32));
+    noiseGain.gain.setValueAtTime(intense ? 0.34 : 0.14, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.001, now + (intense ? 0.62 : 0.32));
 
     src.connect(filter);
     filter.connect(noiseGain);
     noiseGain.connect(this.sfxGain);
-    src.start(now, 0, intense ? 0.75 : 0.35);
+    src.start(now, 0, intense ? 0.65 : 0.35);
 
     const osc = this.ctx.createOscillator();
+    const fm = this.ctx.createOscillator();
+    const fmGain = this.ctx.createGain();
     const oscGain = this.ctx.createGain();
+
     osc.type = intense ? 'sawtooth' : 'triangle';
-    osc.frequency.setValueAtTime(intense ? 480 : 260, now);
-    osc.frequency.exponentialRampToValueAtTime(intense ? 78 : 110, now + (intense ? 0.65 : 0.35));
-    oscGain.gain.setValueAtTime(intense ? 0.2 : 0.09, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + (intense ? 0.7 : 0.38));
+    osc.frequency.setValueAtTime(intense ? 560 : 280, now);
+    if (intense) {
+      osc.frequency.exponentialRampToValueAtTime(860, now + 0.06);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.58);
+      fm.type = 'sine';
+      fm.frequency.value = 92;
+      fmGain.gain.setValueAtTime(190, now);
+      fm.connect(fmGain);
+      fmGain.connect(osc.frequency);
+      fm.start(now);
+      fm.stop(now + 0.62);
+    } else {
+      osc.frequency.exponentialRampToValueAtTime(110, now + 0.35);
+    }
+
+    oscGain.gain.setValueAtTime(intense ? 0.28 : 0.1, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + (intense ? 0.6 : 0.38));
     osc.connect(oscGain);
     oscGain.connect(this.sfxGain);
     osc.start(now);
-    osc.stop(now + (intense ? 0.75 : 0.4));
+    osc.stop(now + (intense ? 0.62 : 0.4));
   }
 
   /**
-   * Synchronized full-screen jumpscare roar (capped to avoid harsh clipping).
+   * Short piercing vocal shriek cut abruptly by the intro blackout.
+   */
+  playIntroJumpShriek(): void {
+    this.playFormantScream(0, 0.32, 0.82);
+  }
+
+  /**
+   * Full-screen lethal jumpscare terrifying scream (3 distinct vocal-formant shriek variants).
    */
   playJumpscareRoar(variant: number): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
-    const now = this.ctx.currentTime;
+    this.playFormantScream(variant, 1.18, 1.0);
+  }
 
-    // Sub impact thud
+  private playFormantScream(variant: number, duration: number, intensity: number): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+    const v = ((variant % 3) + 3) % 3;
+
+    // 1. Visceral chest-thump impact + sharp attack crack
     const sub = this.ctx.createOscillator();
     const subGain = this.ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(115, now);
-    sub.frequency.exponentialRampToValueAtTime(34, now + 0.55);
-    subGain.gain.setValueAtTime(0.32, now);
-    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.65);
+    sub.frequency.setValueAtTime(145, now);
+    sub.frequency.exponentialRampToValueAtTime(28, now + Math.min(0.55, duration * 0.6));
+    subGain.gain.setValueAtTime(0.42 * intensity, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + Math.min(0.65, duration * 0.72));
     sub.connect(subGain);
     subGain.connect(this.sfxGain);
     sub.start(now);
-    sub.stop(now + 0.68);
+    sub.stop(now + Math.min(0.68, duration * 0.75));
 
-    // Dissonant shriek layer (slightly pitched per variant)
-    const pitchShift = 1 + (variant % 3) * 0.11;
-    for (const f of [370, 523, 742]) {
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f * pitchShift, now);
-      osc.frequency.exponentialRampToValueAtTime(f * 0.42, now + 0.85);
-      gain.gain.setValueAtTime(0.11, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
-      osc.connect(gain);
-      gain.connect(this.sfxGain);
-      osc.start(now);
-      osc.stop(now + 0.92);
+    const snapSrc = this.ctx.createBufferSource();
+    snapSrc.buffer = this.noiseBuffer;
+    const snapHp = this.ctx.createBiquadFilter();
+    snapHp.type = 'highpass';
+    snapHp.frequency.value = 1400;
+    const snapGain = this.ctx.createGain();
+    snapGain.gain.setValueAtTime(0.42 * intensity, now);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+    snapSrc.connect(snapHp);
+    snapHp.connect(snapGain);
+    snapGain.connect(this.sfxGain);
+    snapSrc.start(now, 0, 0.075);
+
+    // 2. Vocal saturation + parallel open-mouth formant bank (F1 throat, F2 piercing shriek, F3 raw air edge)
+    const screamBus = this.ctx.createGain();
+    screamBus.gain.setValueAtTime(0.02, now);
+    screamBus.gain.linearRampToValueAtTime(0.62 * intensity, now + 0.035);
+    screamBus.gain.setValueAtTime(0.58 * intensity, now + duration * 0.42);
+    screamBus.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    let shaperIn: AudioNode = screamBus;
+    if (this.screamCurve) {
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = this.screamCurve;
+      shaper.oversample = '2x';
+      screamBus.connect(shaper);
+      shaperIn = shaper;
     }
 
-    // Burst noise breath
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 1550;
-    filter.Q.value = 0.85;
-    const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(0.28, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
-    src.connect(filter);
-    filter.connect(nGain);
-    nGain.connect(this.sfxGain);
-    src.start(now, 0, 0.85);
+    const formants: Array<{ fStart: number; fEnd: number; q: number; gain: number }> = [
+      { fStart: 880, fEnd: 620, q: 2.6, gain: 0.48 },
+      { fStart: 2250 + v * 180, fEnd: 1620, q: 4.1, gain: 0.56 },
+      { fStart: 3550, fEnd: 2700, q: 3.4, gain: 0.34 },
+    ];
+
+    for (const fmDef of formants) {
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(fmDef.fStart, now);
+      bp.frequency.exponentialRampToValueAtTime(fmDef.fEnd, now + duration * 0.92);
+      bp.Q.value = fmDef.q;
+
+      const fGain = this.ctx.createGain();
+      fGain.gain.value = fmDef.gain;
+      shaperIn.connect(bp);
+      bp.connect(fGain);
+      fGain.connect(this.sfxGain);
+    }
+
+    // 3. Torn vocal-cord carrier(s) with spike-and-drop contour, chaotic vibrato, and FM glottal rasp
+    const baseStart = v === 0 ? 520 : v === 1 ? 470 : 580;
+    const basePeak = v === 0 ? 960 : v === 1 ? 840 : 1040;
+    const baseEnd = v === 0 ? 330 : v === 1 ? 290 : 370;
+
+    const vibrato = this.ctx.createOscillator();
+    const vibratoDepth = this.ctx.createGain();
+    vibrato.type = 'sine';
+    vibrato.frequency.value = v === 2 ? 42 : 34;
+    vibratoDepth.gain.setValueAtTime(62, now);
+    vibrato.connect(vibratoDepth);
+    vibrato.start(now);
+    vibrato.stop(now + duration + 0.04);
+
+    const fmRasp = this.ctx.createOscillator();
+    const fmRaspDepth = this.ctx.createGain();
+    fmRasp.type = 'sawtooth';
+    fmRasp.frequency.setValueAtTime(94 + v * 19, now);
+    fmRasp.frequency.linearRampToValueAtTime(68, now + duration);
+    fmRaspDepth.gain.setValueAtTime(290, now);
+    fmRaspDepth.gain.exponentialRampToValueAtTime(95, now + duration);
+    fmRasp.connect(fmRaspDepth);
+    fmRasp.start(now);
+    fmRasp.stop(now + duration + 0.04);
+
+    const voiceRatios = v === 1 ? [1.0, 1.18, 0.51] : [1.0, 0.51];
+    for (let idx = 0; idx < voiceRatios.length; idx++) {
+      const ratio = voiceRatios[idx];
+      const cord = this.ctx.createOscillator();
+      const cordGain = this.ctx.createGain();
+      cord.type = idx === voiceRatios.length - 1 ? 'square' : 'sawtooth';
+      cord.frequency.setValueAtTime(baseStart * ratio, now);
+      cord.frequency.exponentialRampToValueAtTime(basePeak * ratio, now + 0.055);
+      cord.frequency.exponentialRampToValueAtTime(baseEnd * ratio, now + duration * 0.94);
+
+      vibratoDepth.connect(cord.frequency);
+      fmRaspDepth.connect(cord.frequency);
+
+      cordGain.gain.value = idx === 0 ? 0.52 : 0.28;
+      cord.connect(cordGain);
+      cordGain.connect(screamBus);
+      cord.start(now);
+      cord.stop(now + duration + 0.03);
+    }
+
+    // 4. Turbulent screaming breath / lung-hiss modulated with throat flutter
+    const breathSrc = this.ctx.createBufferSource();
+    breathSrc.buffer = this.noiseBuffer;
+    const breathFilter = this.ctx.createBiquadFilter();
+    breathFilter.type = 'bandpass';
+    breathFilter.frequency.setValueAtTime(2600, now);
+    breathFilter.frequency.exponentialRampToValueAtTime(1250, now + duration);
+    breathFilter.Q.value = 1.4;
+
+    const breathGain = this.ctx.createGain();
+    breathGain.gain.setValueAtTime(0.45 * intensity, now);
+    breathGain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    breathSrc.connect(breathFilter);
+    breathFilter.connect(breathGain);
+    breathGain.connect(screamBus);
+    breathSrc.start(now, 0, Math.min(1.45, duration + 0.05));
   }
 
   playFlickerCrackle(): void {

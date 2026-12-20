@@ -27,6 +27,7 @@ export class IntroSequence {
   private triggeredEmptyReturn = false;
   private triggeredSecondApp = false;
   private triggeredSecondCharge = false;
+  private triggeredSecondShriek = false;
   private triggeredHardBlack = false;
   private triggeredWakeSound = false;
 
@@ -446,7 +447,11 @@ export class IntroSequence {
         const entityZ = THREE.MathUtils.lerp(-23.5, -4.65, chargeEase);
         this.entityModel.rig.root.position.set(0, 0, entityZ);
 
-        // Transition into wide-mouthed clawing jumpscare lunge in the final split-second
+        // Transition into wide-mouthed clawing jumpscare lunge + piercing shriek right before blackout
+        if (u > 0.72 && !this.triggeredSecondShriek) {
+          this.triggeredSecondShriek = true;
+          this.audio.playIntroJumpShriek();
+        }
         if (u > 0.78) {
           this.animator.setState('JUMPSCARE', false);
         }
