@@ -428,7 +428,7 @@ export class IntroSequence {
               <text x="310" y="155" fill="#bdf4cc" font-family="sans-serif" font-size="11" font-weight="700">GREEN SQUARE = EXIT ELEVATOR</text>
               <polygon points="297,172 292,184 297,181 302,184" fill="#ffffff" />
               <text x="310" y="182" fill="#dfe6da" font-family="sans-serif" font-size="11">WHITE ARROW = YOUR POSITION</text>
-              <text x="292" y="201" fill="#e58c8c" font-family="sans-serif" font-size="10.5" font-weight="700">WARNING: The monster NEVER shows on radar.</text>
+              <text x="292" y="201" fill="#e58c8c" font-family="sans-serif" font-size="9.4" font-weight="700">WARNING: Monster NEVER shows on radar.</text>
             </svg>
           </div>
           <p class="briefing-desc">
