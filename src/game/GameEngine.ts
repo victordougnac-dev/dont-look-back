@@ -325,10 +325,6 @@ export class GameEngine {
                  </button>`
               : ''
           }
-          <button class="horror-btn" id="menu-opening">
-            <span>WATCH OPENING</span>
-            <span class="horror-btn-sub">PROLOGUE</span>
-          </button>
           <button class="horror-btn" id="menu-settings">
             <span>SETTINGS</span>
             <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO</span>
@@ -540,11 +536,6 @@ export class GameEngine {
 
     this.uiRoot.querySelector('#menu-sectors')?.addEventListener('click', () => {
       this.showMainMenu('sectors');
-    });
-
-    this.uiRoot.querySelector('#menu-opening')?.addEventListener('click', () => {
-      this.audio.initOnUserGesture();
-      this.startIntro(false);
     });
 
     this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
