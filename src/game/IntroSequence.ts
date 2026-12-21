@@ -14,8 +14,10 @@ export class IntroSequence {
   private blackEl: HTMLDivElement;
   private flashEl: HTMLDivElement;
   private titleEl: HTMLDivElement;
+  private briefingEl: HTMLDivElement;
   private skipEl: HTMLDivElement | null = null;
   private audioHintEl: HTMLDivElement | null = null;
+  private briefingStep: 0 | 1 | 2 = 0;
 
   private nearLight: THREE.PointLight;
   private farLight: THREE.PointLight;
@@ -224,17 +226,21 @@ export class IntroSequence {
         ${makeCreepyWord('TO', 't-drift-c')}
         ${makeCreepyWord('HIM?', 't-odd2 t-drift-d')}
       </div>
+      <div class="intro-briefing" id="intro-briefing"></div>
     `;
 
     this.blackEl = this.overlay.querySelector('#intro-black') as HTMLDivElement;
     this.flashEl = this.overlay.querySelector('#intro-flash') as HTMLDivElement;
     this.titleEl = this.overlay.querySelector('#intro-title') as HTMLDivElement;
+    this.briefingEl = this.overlay.querySelector('#intro-briefing') as HTMLDivElement;
+    this.renderBriefingSlide();
 
     if (this.allowSkip) {
       this.skipEl = document.createElement('div');
       this.skipEl.className = 'intro-skip';
       this.skipEl.style.pointerEvents = 'auto';
       this.skipEl.style.cursor = 'pointer';
+      this.skipEl.style.display = 'none';
       this.skipEl.textContent = 'SKIP OPENING (ESC / SPACE)';
       this.skipEl.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -263,6 +269,16 @@ export class IntroSequence {
       if (this.audioHintEl) {
         this.audioHintEl.style.opacity = '0';
       }
+      if (this.briefingStep < 2) {
+        if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
+          e.preventDefault();
+          this.advanceBriefing();
+        } else if (this.allowSkip && e.code === 'Escape') {
+          e.preventDefault();
+          this.finish(true);
+        }
+        return;
+      }
       if (this.allowSkip && (e.code === 'Escape' || e.code === 'Space')) {
         e.preventDefault();
         this.finish(true);
@@ -273,13 +289,192 @@ export class IntroSequence {
     window.addEventListener('keydown', this.keyHandler);
   }
 
+  private renderBriefingSlide(): void {
+    if (this.briefingStep === 0) {
+      this.briefingEl.innerHTML = `
+        <div class="briefing-card">
+          <div class="briefing-step-badge">SURVIVAL BRIEFING • 1 / 2</div>
+          <h2 class="briefing-title">WHAT YOU NEED TO TURN ON</h2>
+          <div class="briefing-visual">
+            <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Power Junction Breaker Box">
+              <defs>
+                <radialGradient id="b-beam" cx="50%" cy="50%" r="55%">
+                  <stop offset="0%" stop-color="#dfe8c4" stop-opacity="0.22" />
+                  <stop offset="65%" stop-color="#9fb085" stop-opacity="0.06" />
+                  <stop offset="100%" stop-color="#050705" stop-opacity="0" />
+                </radialGradient>
+                <linearGradient id="b-wall" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#22271b" />
+                  <stop offset="100%" stop-color="#11150e" />
+                </linearGradient>
+                <linearGradient id="b-steel" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#6e767b" />
+                  <stop offset="100%" stop-color="#3c4347" />
+                </linearGradient>
+              </defs>
+              <!-- Dark office corridor wall & floor -->
+              <rect x="0" y="0" width="560" height="202" fill="url(#b-wall)" />
+              <rect x="0" y="202" width="560" height="48" fill="#0c100c" />
+              <line x1="0" y1="202" x2="560" y2="202" stroke="#36402f" stroke-width="2" />
+              <ellipse cx="265" cy="122" rx="190" ry="118" fill="url(#b-beam)" />
+
+              <!-- Pedestal & Junction Box matching LevelBuilder.ts -->
+              <rect x="249" y="152" width="22" height="58" rx="3" fill="#464d52" stroke="#22282b" stroke-width="2" />
+              <rect x="239" y="204" width="42" height="8" rx="2" fill="#32383c" />
+              <rect x="218" y="42" width="84" height="114" rx="5" fill="url(#b-steel)" stroke="#23282b" stroke-width="2.5" />
+              <rect x="225" y="49" width="70" height="100" rx="3" fill="#4a5156" stroke="#2b3135" stroke-width="1.5" />
+
+              <!-- Hazard stripe -->
+              <rect x="228" y="133" width="64" height="10" fill="#8f5c1a" opacity="0.85" />
+              <path d="M234 133 l8 10 M248 133 l8 10 M262 133 l8 10 M276 133 l8 10" stroke="#181814" stroke-width="3" />
+
+              <!-- Red indicator LED (OFF / Needs activation) -->
+              <circle cx="260" cy="68" r="14" fill="#ff3b24" opacity="0.24" />
+              <circle cx="260" cy="68" r="6.5" fill="#e6452e" stroke="#52140c" stroke-width="1.5" />
+              <circle cx="258" cy="66" r="2" fill="#ffb8ac" />
+
+              <!-- Breaker Lever (red/orange handle) -->
+              <rect x="252" y="88" width="16" height="34" rx="2" fill="#1e2326" />
+              <rect x="254" y="96" width="12" height="26" rx="2.5" fill="#d94e34" stroke="#2a0f0a" stroke-width="1.5" />
+              <rect x="250" y="114" width="20" height="7" rx="2" fill="#ff8c24" />
+
+              <!-- Interaction callout arrow & [E] badge -->
+              <path d="M322 110 C342 108, 344 82, 326 76" fill="none" stroke="#ff9c3b" stroke-width="2.5" stroke-dasharray="5 3" />
+              <polygon points="322,74 331,71 329,81" fill="#ff9c3b" />
+              <rect x="336" y="84" width="168" height="58" rx="6" fill="rgba(16, 22, 16, 0.92)" stroke="#ff8c24" stroke-width="1.5" />
+              <rect x="348" y="97" width="28" height="28" rx="4" fill="#ff8c24" />
+              <text x="362" y="117" text-anchor="middle" fill="#140c04" font-family="monospace" font-size="16" font-weight="900">E</text>
+              <text x="386" y="108" fill="#ffe1bd" font-family="sans-serif" font-size="11.5" font-weight="700">POWER JUNCTION</text>
+              <text x="386" y="124" fill="#9fc490" font-family="sans-serif" font-size="10.5">Press [E] to switch ON</text>
+
+              <!-- Status transition pill -->
+              <rect x="52" y="86" width="142" height="44" rx="5" fill="rgba(14, 18, 14, 0.9)" stroke="rgba(140, 170, 130, 0.35)" stroke-width="1.2" />
+              <circle cx="72" cy="101" r="4.5" fill="#e6452e" />
+              <text x="84" y="105" fill="#e8b6ae" font-family="monospace" font-size="10.5" font-weight="700">RED = OFF</text>
+              <circle cx="72" cy="119" r="4.5" fill="#5ee68a" />
+              <text x="84" y="123" fill="#b7f4c9" font-family="monospace" font-size="10.5" font-weight="700">GREEN = ON</text>
+            </svg>
+          </div>
+          <p class="briefing-desc">
+            To escape each level, find these wall-mounted <strong>Power Junction</strong> boxes and press <strong>[E]</strong> to flip the switch <strong>ON</strong>.
+          </p>
+          <p class="briefing-sub">
+            Turn on all Power Junctions in the sector to unlock the Exit Elevator.
+          </p>
+          <div class="briefing-footer">
+            <button class="briefing-space-btn" id="briefing-next-btn">PRESS [SPACE] TO CONTINUE →</button>
+          </div>
+        </div>
+      `;
+    } else {
+      this.briefingEl.innerHTML = `
+        <div class="briefing-card">
+          <div class="briefing-step-badge">SURVIVAL BRIEFING • 2 / 2</div>
+          <h2 class="briefing-title">THE ORANGE DOTS ON YOUR MAP</h2>
+          <div class="briefing-visual">
+            <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NAV RADAR showing orange dots for Power Junctions">
+              <!-- Radar Panel Replica -->
+              <rect x="34" y="14" width="212" height="222" rx="7" fill="#060a08" stroke="rgba(130, 165, 130, 0.45)" stroke-width="1.5" />
+              <text x="48" y="33" fill="#9fb997" font-family="monospace" font-size="11" font-weight="700" letter-spacing="2">NAV RADAR</text>
+              <text x="232" y="33" text-anchor="end" fill="#7c9678" font-family="monospace" font-size="11" font-weight="700">N</text>
+
+              <!-- Radar Inner Canvas -->
+              <rect x="46" y="42" width="188" height="162" rx="4" fill="#040706" stroke="rgba(125, 165, 125, 0.25)" stroke-width="1" />
+              <circle cx="140" cy="123" r="24" fill="none" stroke="rgba(125, 165, 125, 0.16)" stroke-width="1" />
+              <circle cx="140" cy="123" r="48" fill="none" stroke="rgba(125, 165, 125, 0.16)" stroke-width="1" />
+              <circle cx="140" cy="123" r="74" fill="none" stroke="rgba(125, 165, 125, 0.16)" stroke-width="1" />
+
+              <!-- Corridor & room blocks matching RadarDisplay.ts -->
+              <path d="M64 60 H212 V88 H162 V146 H212 V174 H122 V190 H94 V146 H64 V118 H122 V88 H64 Z" fill="rgba(46, 62, 50, 0.62)" stroke="rgba(148, 178, 146, 0.4)" stroke-width="1.2" />
+              <!-- Safe Room -->
+              <rect x="66" y="120" width="24" height="24" fill="rgba(42, 112, 86, 0.6)" stroke="rgba(116, 218, 172, 0.85)" stroke-width="1.2" />
+              <!-- Exit Elevator -->
+              <rect x="192" y="152" width="14" height="14" fill="#5ee68a" stroke="#d7ffe4" stroke-width="1.3" />
+
+              <!-- Player FOV cone & white arrow -->
+              <polygon points="140,123 116,74 164,74" fill="rgba(225, 240, 212, 0.18)" />
+              <polygon points="140,114 134,129 140,125 146,129" fill="#ffffff" />
+
+              <!-- Orange Objective Dots (#ff8c24) + pulsing ring -->
+              <circle cx="190" cy="74" r="10" fill="none" stroke="#ff8c24" stroke-width="1.8" class="briefing-ping" />
+              <circle cx="190" cy="74" r="6" fill="#ff8c24" />
+              <circle cx="108" cy="172" r="6" fill="#ff8c24" />
+              <!-- Edge orange dot showing faraway objective -->
+              <circle cx="52" cy="84" r="4.5" fill="rgba(255, 140, 36, 0.92)" />
+
+              <!-- Radar legend row -->
+              <circle cx="52" cy="220" r="3.5" fill="#ff8c24" />
+              <text x="59" y="223" fill="#ffbc75" font-family="monospace" font-size="8.5" font-weight="700">OBJ</text>
+              <rect x="88" y="216.5" width="6" height="6" fill="#e6a84c" />
+              <text x="97" y="223" fill="#a2b49f" font-family="monospace" font-size="8.5">DOOR</text>
+              <rect x="132" y="216.5" width="6" height="6" fill="#74daac" />
+              <text x="141" y="223" fill="#a2b49f" font-family="monospace" font-size="8.5">SAFE</text>
+              <rect x="176" y="216.5" width="6" height="6" fill="#5ee68a" />
+              <text x="185" y="223" fill="#a2b49f" font-family="monospace" font-size="8.5">EXIT</text>
+
+              <!-- Callout arrow pointing directly to the orange dot -->
+              <path d="M276 74 L204 74" stroke="#ff9c3b" stroke-width="2.5" stroke-dasharray="5 3" />
+              <polygon points="199,74 209,69 209,79" fill="#ff9c3b" />
+
+              <rect x="276" y="40" width="252" height="72" rx="6" fill="rgba(28, 18, 10, 0.92)" stroke="#ff8c24" stroke-width="1.6" />
+              <circle cx="297" cy="66" r="7" fill="#ff8c24" />
+              <text x="313" y="69" fill="#ffbe78" font-family="sans-serif" font-size="13" font-weight="800">ORANGE DOTS = OBJECTIVES</text>
+              <text x="292" y="88" fill="#d9e0d3" font-family="sans-serif" font-size="11">These are the Power Junctions</text>
+              <text x="292" y="102" fill="#d9e0d3" font-family="sans-serif" font-size="11">you must walk to and turn ON.</text>
+
+              <!-- Extra radar key card -->
+              <rect x="276" y="128" width="252" height="84" rx="6" fill="rgba(12, 17, 13, 0.92)" stroke="rgba(130, 155, 125, 0.35)" stroke-width="1.2" />
+              <rect x="292" y="146" width="10" height="10" fill="#5ee68a" stroke="#d7ffe4" stroke-width="1" />
+              <text x="310" y="155" fill="#bdf4cc" font-family="sans-serif" font-size="11" font-weight="700">GREEN SQUARE = EXIT ELEVATOR</text>
+              <polygon points="297,172 292,184 297,181 302,184" fill="#ffffff" />
+              <text x="310" y="182" fill="#dfe6da" font-family="sans-serif" font-size="11">WHITE ARROW = YOUR POSITION</text>
+              <text x="292" y="201" fill="#e58c8c" font-family="sans-serif" font-size="10.5" font-weight="700">WARNING: The monster NEVER shows on radar.</text>
+            </svg>
+          </div>
+          <p class="briefing-desc">
+            Follow the <strong>ORANGE DOTS</strong> on your <strong>NAV RADAR</strong> map to locate every Power Junction you need to turn on.
+          </p>
+          <p class="briefing-sub">
+            Once all orange dots are cleared, head to the green EXIT square to escape.
+          </p>
+          <div class="briefing-footer">
+            <button class="briefing-space-btn" id="briefing-next-btn">PRESS [SPACE] TO START →</button>
+          </div>
+        </div>
+      `;
+    }
+
+    this.briefingEl
+      .querySelector('#briefing-next-btn')
+      ?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audio.initOnUserGesture();
+        this.advanceBriefing();
+      });
+  }
+
+  private advanceBriefing(): void {
+    if (this.briefingStep === 0) {
+      this.briefingStep = 1;
+      this.renderBriefingSlide();
+      return;
+    }
+    if (this.briefingStep === 1) {
+      this.briefingStep = 2;
+      this.briefingEl.classList.add('hidden');
+      if (this.skipEl) {
+        this.skipEl.style.display = 'block';
+      }
+    }
+  }
+
   onResize(width: number, height: number): void {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
   }
 
   update(dt: number): void {
-    if (this.finished) return;
+    if (this.finished || this.briefingStep < 2) return;
     this.elapsed += dt;
     const t = this.elapsed;
 

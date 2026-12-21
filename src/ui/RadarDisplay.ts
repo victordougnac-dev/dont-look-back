@@ -184,18 +184,18 @@ export class RadarDisplay {
               ? '#64d8f2'
               : item.kind === 'secret_console'
               ? '#c592ff'
-              : '#f0cc5c';
+              : '#ff8c24';
           ctx.beginPath();
-          ctx.arc(ix, iy, 3.2, 0, Math.PI * 2);
+          ctx.arc(ix, iy, 3.4, 0, Math.PI * 2);
           ctx.fill();
         } else {
           // Edge directional blip for uncollected main objectives so player never gets hopelessly lost
           const ang = Math.atan2(iy - half, ix - half);
           const edgeR = half - 5;
           ctx.fillStyle =
-            item.kind === 'keycard' ? 'rgba(100, 216, 242, 0.85)' : 'rgba(240, 204, 92, 0.85)';
+            item.kind === 'keycard' ? 'rgba(100, 216, 242, 0.85)' : 'rgba(255, 140, 36, 0.92)';
           ctx.beginPath();
-          ctx.arc(half + Math.cos(ang) * edgeR, half + Math.sin(ang) * edgeR, 2.2, 0, Math.PI * 2);
+          ctx.arc(half + Math.cos(ang) * edgeR, half + Math.sin(ang) * edgeR, 2.4, 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (item.kind === 'lore' && inBounds) {

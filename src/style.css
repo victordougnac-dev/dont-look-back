@@ -931,7 +931,8 @@ body {
 }
 
 .radar-legend .dot.obj {
-  background: #f0cc5c;
+  background: #ff8c24;
+  box-shadow: 0 0 4px rgba(255, 140, 36, 0.8);
 }
 .radar-legend .dot.door {
   background: #e6a84c;
@@ -1022,4 +1023,139 @@ body {
   gap: 6px;
   flex-wrap: wrap;
 }
+
+/* Pre-Intro 2-Step Survival Briefing Overlay */
+.intro-briefing {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at center, rgba(14, 18, 13, 0.96) 0%, rgba(4, 5, 4, 0.99) 76%);
+  pointer-events: auto;
+  transition: opacity 0.38s ease;
+}
+
+.intro-briefing.hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.briefing-card {
+  width: min(760px, 94vw);
+  background: rgba(9, 12, 10, 0.94);
+  border: 1px solid rgba(255, 140, 36, 0.36);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85), inset 0 0 36px rgba(255, 140, 36, 0.04);
+  border-radius: 8px;
+  padding: 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+}
+
+.briefing-step-badge {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #ff9c3b;
+  padding: 4px 12px;
+  border: 1px solid rgba(255, 140, 36, 0.38);
+  border-radius: 999px;
+  background: rgba(255, 140, 36, 0.08);
+}
+
+.briefing-title {
+  margin: 0;
+  font-size: clamp(20px, 3vw, 28px);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #edf2e4;
+}
+
+.briefing-visual {
+  width: 100%;
+  max-width: 560px;
+  background: rgba(4, 6, 5, 0.92);
+  border: 1px solid rgba(130, 154, 124, 0.25);
+  border-radius: 6px;
+  padding: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.briefing-visual svg {
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+  display: block;
+}
+
+.briefing-desc {
+  margin: 0;
+  max-width: 600px;
+  font-size: 15px;
+  line-height: 1.55;
+  color: #d6ded0;
+}
+
+.briefing-desc strong {
+  color: #ff9c3b;
+}
+
+.briefing-sub {
+  margin: -6px 0 0;
+  max-width: 560px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #96a48e;
+  letter-spacing: 0.03em;
+}
+
+.briefing-footer {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.briefing-space-btn {
+  padding: 11px 24px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 140, 36, 0.65);
+  background: rgba(255, 140, 36, 0.14);
+  color: #ffd5a6;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  cursor: pointer;
+  animation: briefingPulse 1.8s ease-in-out infinite;
+}
+
+.briefing-space-btn:hover {
+  background: rgba(255, 140, 36, 0.24);
+  color: #ffffff;
+}
+
+@keyframes briefingPulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(255, 140, 36, 0.18); }
+  50% { box-shadow: 0 0 24px rgba(255, 140, 36, 0.42); }
+}
+
+@keyframes briefingDotPing {
+  0% { r: 7; opacity: 0.9; }
+  100% { r: 19; opacity: 0; }
+}
+
+.briefing-ping {
+  animation: briefingDotPing 1.6s ease-out infinite;
+}
+
 
