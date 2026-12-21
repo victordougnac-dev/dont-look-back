@@ -275,7 +275,7 @@ export class GameEngine {
     );
   }
 
-  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'credits' = 'main'): void {
+  showMainMenu(tab: 'main' | 'sectors' | 'settings' = 'main'): void {
     if (this.keybindCaptureHandler) {
       window.removeEventListener('keydown', this.keybindCaptureHandler, true);
       this.keybindCaptureHandler = null;
@@ -328,10 +328,6 @@ export class GameEngine {
           <button class="horror-btn" id="menu-settings">
             <span>SETTINGS</span>
             <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO</span>
-          </button>
-          <button class="horror-btn" id="menu-credits">
-            <span>CREDITS</span>
-            <span class="horror-btn-sub">DON'T LOOK BACK</span>
           </button>
           ${
             this.allowTestModeButton
@@ -490,20 +486,6 @@ export class GameEngine {
           <button class="horror-btn" id="menu-back"><span>BACK</span></button>
         </div>
       `;
-    } else {
-      bodyHtml = `
-        <div class="horror-subcard">
-          <div class="menu-section-label">CREDITS</div>
-          <p style="font-size:13px; line-height:1.65; color:#bfc6ba;">
-            <strong>DON'T LOOK BACK</strong><br/>
-            First-Person Psychological Horror<br/><br/>
-            Original Monster Concept: The Green Entity<br/>
-            Environment, Procedural Audio &amp; Scare Direction: Victor Dougnac<br/>
-            Built with Three.js &amp; Web Audio API
-          </p>
-          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
-        </div>
-      `;
     }
 
     this.uiRoot.innerHTML = `
@@ -540,10 +522,6 @@ export class GameEngine {
 
     this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
       this.showMainMenu('settings');
-    });
-
-    this.uiRoot.querySelector('#menu-credits')?.addEventListener('click', () => {
-      this.showMainMenu('credits');
     });
 
     this.uiRoot.querySelector('#menu-testroom')?.addEventListener('click', () => {
