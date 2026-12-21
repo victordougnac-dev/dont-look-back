@@ -172,31 +172,46 @@ export class IntroSequence {
     this.animator = new GreenEntityAnimator(this.entityModel);
     this.animator.setState('DANCE');
     this.animator.setDanceTempo(1.0);
+    this.animator.setDanceRange(1.25);
 
     const makeCreepyWord = (word: string, extraClass = '') => {
       const chars = word
         .split('')
         .map((ch, i) => {
-          const seed = word.charCodeAt(i) * 13 + i * 7;
-          const dy = (((seed % 7) - 3) * 1.35).toFixed(1);
-          const rot = (((seed % 9) - 4) * 0.75).toFixed(2);
-          const sy = (0.93 + (seed % 5) * 0.045).toFixed(2);
-          const op = (0.86 + (seed % 4) * 0.035).toFixed(2);
-          return `<span class="t-ch" style="--dy:${dy}px;--rot:${rot}deg;--sy:${sy};--op:${op}">${ch}</span>`;
+          const seed = word.charCodeAt(i) * 17 + i * 11;
+          const dy = (((seed % 7) - 3) * 1.6).toFixed(1);
+          const rot = (((seed % 9) - 4) * 1.05).toFixed(2);
+          const sy = (0.92 + (seed % 5) * 0.055).toFixed(2);
+          const op = (0.9 + (seed % 3) * 0.03).toFixed(2);
+          const hasDrip = seed % 2 === 0 || ch === '?' || ch === 'H' || ch === 'M';
+          const dripH = 22 + (seed % 34);
+          const dripLeft = 18 + (seed % 54);
+          const dripDelay = ((seed % 11) * 0.14).toFixed(2);
+          const hasSecondDrip = seed % 5 === 0 || ch === '?';
+          const drip2H = 14 + ((seed * 3) % 24);
+          const drip2Left = 62 - (seed % 32);
+          const dripHtml = hasDrip
+            ? `<span class="t-drip" style="left:${dripLeft}%;--drip-h:${dripH}px;--drip-delay:${dripDelay}s"></span>` +
+              `<span class="t-drop" style="left:${dripLeft}%;--drip-h:${dripH}px;--drip-delay:${dripDelay}s"></span>` +
+              (hasSecondDrip
+                ? `<span class="t-drip t-drip-thin" style="left:${drip2Left}%;--drip-h:${drip2H}px;--drip-delay:${(Number(dripDelay) + 0.55).toFixed(2)}s"></span>`
+                : '')
+            : '';
+          return `<span class="t-ch" style="--dy:${dy}px;--rot:${rot}deg;--sy:${sy};--op:${op}"><span class="t-glyph">${ch}</span>${dripHtml}</span>`;
         })
         .join('');
       return `<span class="t-word ${extraClass}">${chars}</span>`;
     };
 
-    // Overlay layers: black curtain, sharp light flash, distressed eroded horror title
+    // Overlay layers: black curtain, sharp light flash, distressed blood-dripping horror title
     this.overlay = document.createElement('div');
     this.overlay.className = 'intro-overlay';
     this.overlay.innerHTML = `
       <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
         <defs>
-          <filter id="dlb-horror-erode" x="-10%" y="-20%" width="120%" height="140%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.065 0.14" numOctaves="2" seed="9" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G" />
+          <filter id="dlb-horror-erode" x="-12%" y="-25%" width="124%" height="160%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.055 0.12" numOctaves="2" seed="13" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.1" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </defs>
       </svg>

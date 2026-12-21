@@ -176,10 +176,19 @@ const ENCOUNTER_RULES: Record<ScareEventType, EncounterRule> = {
     intent: 'Attack',
     minLevel: 1,
     allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
-    cooldownSec: 18,
+    cooldownSec: 16,
     isLethalAttack: true,
     blockNearObjective: false,
-    baseWeight: 26,
+    baseWeight: 30,
+  },
+  CORNER_AMBUSH_FEINT: {
+    intent: 'SuddenAppearance',
+    minLevel: 1,
+    allowedStress: ['Calm', 'Alert', 'Nervous', 'Panicked'],
+    cooldownSec: 14,
+    isLethalAttack: false,
+    blockNearObjective: false,
+    baseWeight: 34,
   },
   CORNER_CROUCH: {
     intent: 'UnsettlingMovement',
@@ -595,9 +604,10 @@ export class DynamicHorrorDirector {
           type === 'PEEKER_MISSING_OBSERVER' ||
           type === 'PEEKER_CORNER_CHARGE' ||
           type === 'CORNER_AMBUSH' ||
+          type === 'CORNER_AMBUSH_FEINT' ||
           type === 'THE_OBSERVER'
         ) {
-          w *= 1.65;
+          w *= 1.7;
         }
         if (isCorridorCharge) w *= 1.55;
         if (type === 'CHASE_INITIATION' || type === 'SUDDEN_CLOSE') w *= 1.35;
@@ -605,11 +615,12 @@ export class DynamicHorrorDirector {
         if (
           type === 'PEEKER_CORNER_CHARGE' ||
           type === 'CORNER_AMBUSH' ||
+          type === 'CORNER_AMBUSH_FEINT' ||
           type === 'PEEKER_FALSE_DISAPPEAR' ||
           type === 'CHASE_INITIATION' ||
           type === 'SUDDEN_CLOSE'
         ) {
-          w *= 1.7;
+          w *= 1.75;
         }
         if (isCorridorCharge) w *= 1.75;
         if (ctx.stress.postScareErratic && type === 'DISAPPEARING_FIGURE') w *= 1.2;
@@ -617,12 +628,13 @@ export class DynamicHorrorDirector {
         if (
           type === 'PEEKER_CORNER_CHARGE' ||
           type === 'CORNER_AMBUSH' ||
+          type === 'CORNER_AMBUSH_FEINT' ||
           type === 'CHASE_INITIATION' ||
           type === 'SUDDEN_CLOSE' ||
           type === 'CORNER_APPEARANCE' ||
           type === 'PEEKER_FALSE_DISAPPEAR'
         ) {
-          w *= 1.55;
+          w *= 1.6;
         }
         if (isCorridorCharge) w *= 1.55;
         else if (rule.isLethalAttack && !isCornerLethal) w *= 0.75;
@@ -646,6 +658,7 @@ export class DynamicHorrorDirector {
         ctx.isDark &&
         (type === 'PEEKER_CORNER_CHARGE' ||
           type === 'CORNER_AMBUSH' ||
+          type === 'CORNER_AMBUSH_FEINT' ||
           type === 'CORNER_APPEARANCE' ||
           type === 'CORRIDOR_CHARGE' ||
           type === 'THE_HEAD_TURN' ||

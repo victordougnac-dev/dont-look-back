@@ -57,6 +57,7 @@ export class GreenEntityAnimator {
   private danceTime = 0;
   private danceTempo = 1.0;
   private danceVariation = 0;
+  private danceTravelRange = 0.55;
   private moveSpeed = 4.6;
   private runPhase = 0;
   private jawOpen = 0;
@@ -92,6 +93,10 @@ export class GreenEntityAnimator {
 
   setDanceTempo(tempo: number): void {
     this.danceTempo = THREE.MathUtils.clamp(tempo, 0.05, 1.5);
+  }
+
+  setDanceRange(range: number): void {
+    this.danceTravelRange = THREE.MathUtils.clamp(range, 0, 2.2);
   }
 
   setMovementSpeed(speed: number): void {
@@ -476,9 +481,17 @@ export class GreenEntityAnimator {
         const grooveWeight = 1 - sweepFront * 0.85;
         const hipPush = (0.15 * thrust - 0.025 * tuck) * grooveWeight;
 
+        // Walk back and forth across the corridor/stage in sync with the left/right facing halves
+        const uLeft = smoothstep(0.02, 0.42, u);
+        const uRight = smoothstep(0.505, 0.95, u);
+        const stepSurge = Math.sin(beat - 0.6) * 0.042 * grooveWeight * this.danceTravelRange;
+        const walkX =
+          (1 - 2 * uLeft + 2 * uRight) * this.danceTravelRange +
+          stepSurge * (rightFacing < 0.5 ? -1 : 1);
+
         pelvisRotY = bodyYaw * 0.92;
         chestRotY = bodyYaw * 0.08;
-        pelvisX = Math.sin(bodyYaw) * hipPush;
+        pelvisX = Math.sin(bodyYaw) * hipPush + walkX;
         pelvisZ = Math.cos(bodyYaw) * hipPush;
         pelvisRotZ = Math.sin(beat * 0.5) * 0.035 * grooveWeight;
 
@@ -837,6 +850,7 @@ export class GreenEntityAnimator {
     );
     this.model.setJawOpen(this.jawOpen);
     this.model.updateEyeGaze(eyeTargetWorldPos);
+    this.model.updateShadowVoid(clampedDt);
   }
 
   /**

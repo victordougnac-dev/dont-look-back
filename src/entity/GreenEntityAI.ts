@@ -217,6 +217,8 @@ export class GreenEntityAI {
       this.animator.resetDisappear();
       if (this.hasLineOfSightToPlayer || this.isPlayerLookingAtMe) {
         this.level.triggerLocalLightFailure(this.position, 0.95);
+        this.model.triggerLocalBlackout(0.9, true);
+        this.audio.playBlackoutCut();
       }
     }
   }
@@ -886,10 +888,11 @@ export class GreenEntityAI {
 
       case 'DISAPPEAR': {
         this.animator.setState('STARE');
-        if (!this.hasLineOfSightToPlayer || this.stateTimer >= 0.42) {
-          if (this.hasLineOfSightToPlayer) {
-            this.level.triggerLocalLightFailure(this.position, 1.15);
-          }
+        if (!this.hasLineOfSightToPlayer) {
+          this.model.rig.root.visible = false;
+          const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.52;
+          this.relocateHiddenFromPlayer(player, 11, relocateAhead);
+        } else if (this.stateTimer >= 0.76) {
           this.model.rig.root.visible = false;
           const relocateAhead = this.pendingCornerAmbush || Math.random() < 0.52;
           this.relocateHiddenFromPlayer(player, 11, relocateAhead);

@@ -47,6 +47,7 @@ export type ScareEventType =
   | 'SUDDEN_CLOSE'
   | 'CHASE_INITIATION'
   | 'CORNER_AMBUSH'
+  | 'CORNER_AMBUSH_FEINT'
   | 'CORNER_CROUCH';
 
 export type ChaseStyle =

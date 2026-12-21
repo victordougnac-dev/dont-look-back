@@ -674,6 +674,12 @@ export class GreenEntityModel {
   private lastJawAmount = 0;
   private quality: GraphicsQuality;
 
+  private friendlySkinTex: THREE.CanvasTexture;
+  private horrorSkinTex: THREE.CanvasTexture;
+  private friendlyFaceTex: THREE.CanvasTexture;
+  private horrorFaceTex: THREE.CanvasTexture;
+  private usingHorrorTextures = true;
+
   private catchlightMat: THREE.MeshBasicMaterial;
   private horrorEyeOverlayMat: THREE.MeshStandardMaterial;
   private detailSkinMaterial: THREE.MeshStandardMaterial;
@@ -682,23 +688,37 @@ export class GreenEntityModel {
   private innerMouthBackdrop: THREE.Mesh;
   private upperTeethGroup: THREE.Group;
   private lowerTeethGroup: THREE.Group;
+  private lidRims: THREE.Mesh[] = [];
+  private scowlBrows: THREE.Group;
+
+  private entityBodyGroup: THREE.Group;
+  private shadowVoidGroup: THREE.Group;
+  private shadowVoidMat: THREE.MeshBasicMaterial;
+  private shadowCoreMat: THREE.MeshBasicMaterial;
+  private voidTimer = 0;
+  private voidDuration = 1.05;
+  private hideBodyAfterVoid = false;
 
   constructor(quality: GraphicsQuality = 'medium') {
     this.quality = quality;
     const radialTrunk = quality === 'low' ? 14 : 18;
     const radialLimb = quality === 'low' ? 8 : 11;
-    const skinTex = ProceduralTextures.getEntitySkin();
+    this.friendlySkinTex = ProceduralTextures.getEntityFriendlySkin();
+    this.horrorSkinTex = ProceduralTextures.getEntitySkin();
     const skinBump = quality !== 'low' ? ProceduralTextures.getEntityBump() : null;
-    const faceTex = ProceduralTextures.getEntityFaceSkin();
+    this.friendlyFaceTex = ProceduralTextures.getEntityFriendlyFaceSkin();
+    this.horrorFaceTex = ProceduralTextures.getEntityFaceSkin();
     const faceBump = quality !== 'low' ? ProceduralTextures.getEntityFaceBump() : null;
     const friendlyEyeTex = ProceduralTextures.getEntityFriendlyEyeTexture();
     const horrorEyeTex = ProceduralTextures.getEntityEyeTexture();
 
     const skinMaterial = new THREE.MeshStandardMaterial({
-      map: skinTex,
+      map: this.horrorSkinTex,
       bumpMap: skinBump,
       bumpScale: quality !== 'low' ? 0.038 : 0,
       color: new THREE.Color(0x9ae44e),
+      emissive: new THREE.Color(0x060b03),
+      emissiveIntensity: 0.16,
       roughness: 0.44,
       metalness: 0.04,
     });
@@ -708,38 +728,42 @@ export class GreenEntityModel {
     this.detailSkinMaterial = detailSkinMaterial;
 
     const faceMaterial = new THREE.MeshStandardMaterial({
-      map: faceTex,
+      map: this.horrorFaceTex,
       bumpMap: faceBump,
       bumpScale: quality !== 'low' ? 0.044 : 0,
       color: new THREE.Color(0x9ee852),
+      emissive: new THREE.Color(0x060b03),
+      emissiveIntensity: 0.16,
       roughness: 0.42,
       metalness: 0.04,
     });
     this.faceMaterial = faceMaterial;
 
     const darkSocketMat = new THREE.MeshStandardMaterial({
-      color: 0x0b1406,
+      color: 0x090404,
       roughness: 0.72,
       metalness: 0.02,
+      transparent: true,
+      opacity: 1,
     });
     this.darkSocketMat = darkSocketMat;
 
     const eyeMat = new THREE.MeshStandardMaterial({
       map: friendlyEyeTex,
       color: 0xffffff,
-      roughness: 0.04,
-      metalness: 0.12,
-      emissive: 0x161410,
-      emissiveIntensity: 0.2,
+      roughness: 0.05,
+      metalness: 0.08,
+      emissive: 0x262e1e,
+      emissiveIntensity: 0.28,
     });
 
     const horrorEyeOverlayMat = new THREE.MeshStandardMaterial({
       map: horrorEyeTex,
       color: 0xffffff,
-      roughness: 0.04,
-      metalness: 0.12,
-      emissive: 0x18120e,
-      emissiveIntensity: 0.22,
+      roughness: 0.03,
+      metalness: 0.14,
+      emissive: 0x220806,
+      emissiveIntensity: 0.26,
       transparent: true,
       opacity: 1,
       depthWrite: false,
@@ -747,19 +771,19 @@ export class GreenEntityModel {
     this.horrorEyeOverlayMat = horrorEyeOverlayMat;
 
     const catchlightMat = new THREE.MeshBasicMaterial({
-      color: 0xe6f0df,
+      color: 0xf4faf0,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.65,
     });
     this.catchlightMat = catchlightMat;
 
     const mouthVoidMat = new THREE.MeshBasicMaterial({
-      color: 0x020202,
+      color: 0x020101,
     });
 
     const toothMat = new THREE.MeshStandardMaterial({
-      color: 0xc2bc9e,
-      roughness: 0.34,
+      color: 0xc8bfa0,
+      roughness: 0.32,
       metalness: 0.04,
     });
 
@@ -779,9 +803,13 @@ export class GreenEntityModel {
     const root = new THREE.Group();
     root.name = 'TheGreenEntity';
 
+    const entityBodyGroup = new THREE.Group();
+    root.add(entityBodyGroup);
+    this.entityBodyGroup = entityBodyGroup;
+
     const pelvis = new THREE.Bone();
     pelvis.position.set(0, 1.18, 0);
-    root.add(pelvis);
+    entityBodyGroup.add(pelvis);
 
     const spine = new THREE.Bone();
     spine.position.set(0, 0.06, 0);
@@ -818,41 +846,56 @@ export class GreenEntityModel {
     browPivot.position.set(0, 0.16, 0.122);
     head.add(browPivot);
 
-    // Eyes embedded naturally in orbital sockets matching download_2.webp proportions
+    // Predatory scowl brow ridges visible in monster form (hidden cleanly in cheerful GIF dance form)
+    const scowlBrows = new THREE.Group();
+    for (const side of [-1, 1] as const) {
+      const browBar = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.0085, 0.044, 3, 6),
+        detailSkinMaterial
+      );
+      browBar.position.set(side * 0.044, -0.006, 0.004);
+      browBar.rotation.z = side * (Math.PI / 2 - 0.34);
+      scowlBrows.add(browBar);
+    }
+    browPivot.add(scowlBrows);
+    this.scowlBrows = scowlBrows;
+
+    // Eyes embedded naturally in orbital sockets: bright expressive GIF eyes (m=0) -> bloodshot pitch-black voids (m=1)
     const buildEye = (side: -1 | 1): THREE.Group => {
       const eyePivot = new THREE.Group();
-      eyePivot.position.set(side * 0.054, 0.106, 0.096);
-      eyePivot.rotation.z = side * 0.1;
-      eyePivot.rotation.y = side * 0.18;
+      eyePivot.position.set(side * 0.054, 0.106, 0.101);
+      eyePivot.rotation.z = side * 0.08;
+      eyePivot.rotation.y = side * 0.16;
       head.add(eyePivot);
 
       const eyeball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.04, 18, 16),
+        new THREE.SphereGeometry(0.041, 18, 16),
         eyeMat
       );
-      eyeball.scale.set(1.06, 1.04, 0.8);
+      eyeball.scale.set(1.06, 1.05, 0.82);
       eyePivot.add(eyeball);
 
       const horrorOverlay = new THREE.Mesh(
-        new THREE.SphereGeometry(0.0406, 18, 16),
+        new THREE.SphereGeometry(0.0418, 18, 16),
         horrorEyeOverlayMat
       );
-      horrorOverlay.scale.set(1.06, 1.04, 0.8);
+      horrorOverlay.scale.set(1.06, 1.05, 0.82);
       eyePivot.add(horrorOverlay);
 
       const lidRim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.039, 0.0028, 6, 16),
+        new THREE.TorusGeometry(0.04, 0.0036, 6, 16),
         darkSocketMat
       );
-      lidRim.scale.set(1.07, 1.06, 0.48);
+      lidRim.scale.set(1.08, 1.08, 0.52);
       lidRim.position.set(0, 0, 0.005);
       eyePivot.add(lidRim);
+      this.lidRims.push(lidRim);
 
       const glintMain = new THREE.Mesh(
-        new THREE.SphereGeometry(0.0054, 6, 6),
+        new THREE.SphereGeometry(0.0056, 6, 6),
         catchlightMat
       );
-      glintMain.position.set(-0.01, 0.013, 0.031);
+      glintMain.position.set(-0.01, 0.013, 0.032);
       eyePivot.add(glintMain);
 
       return eyePivot;
@@ -861,23 +904,24 @@ export class GreenEntityModel {
     const leftEyePivot = buildEye(-1);
     const rightEyePivot = buildEye(1);
 
-    // Upper teeth group (hidden at morph=0, sprouts razor teeth inside widened jaw during horror morph)
+    // Upper teeth group (hidden at morph=0, sprouts long razor needle fangs inside widened jaw during horror morph)
     const upperTeethGroup = new THREE.Group();
     upperTeethGroup.position.set(0, 0.044, 0);
     head.add(upperTeethGroup);
     this.upperTeethGroup = upperTeethGroup;
 
-    const toothGeo = new THREE.ConeGeometry(0.0031, 0.016, 4);
-    for (let i = -5; i <= 5; i++) {
-      const angle = (i / 5.3) * 0.92;
+    const toothGeo = new THREE.ConeGeometry(0.0034, 0.022, 4);
+    for (let i = -6; i <= 6; i++) {
+      const angle = (i / 6.2) * 0.96;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = Math.PI * 0.94;
-      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0009;
-      tooth.scale.y = 0.72 + ((Math.abs(i * 19) % 4) * 0.16);
+      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0011;
+      const fangBoost = Math.abs(i) === 3 ? 1.32 : 1.0;
+      tooth.scale.y = (0.76 + ((Math.abs(i * 19) % 4) * 0.18)) * fangBoost;
       tooth.position.set(
-        Math.sin(angle) * 0.056,
-        -0.006 + Math.abs(i) * 0.002 + jitter,
-        0.08 - (1 - Math.cos(angle)) * 0.028
+        Math.sin(angle) * 0.058,
+        -0.006 + Math.abs(i) * 0.0018 + jitter,
+        0.081 - (1 - Math.cos(angle)) * 0.028
       );
       upperTeethGroup.add(tooth);
     }
@@ -904,15 +948,16 @@ export class GreenEntityModel {
     jawPivot.add(lowerTeethGroup);
     this.lowerTeethGroup = lowerTeethGroup;
 
-    for (let i = -5; i <= 5; i++) {
-      const angle = (i / 5.3) * 0.9;
+    for (let i = -6; i <= 6; i++) {
+      const angle = (i / 6.2) * 0.94;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = -0.08;
-      tooth.scale.y = 0.68 + ((Math.abs(i * 23) % 4) * 0.16);
+      const fangBoost = Math.abs(i) === 3 ? 1.3 : 1.0;
+      tooth.scale.y = (0.72 + ((Math.abs(i * 23) % 4) * 0.18)) * fangBoost;
       tooth.position.set(
-        Math.sin(angle) * 0.053,
-        0.003 + Math.abs(i) * 0.0018,
-        0.075 - (1 - Math.cos(angle)) * 0.026
+        Math.sin(angle) * 0.055,
+        0.003 + Math.abs(i) * 0.0016,
+        0.076 - (1 - Math.cos(angle)) * 0.026
       );
       lowerTeethGroup.add(tooth);
     }
@@ -1047,16 +1092,53 @@ export class GreenEntityModel {
       skinMaterial
     );
     bodySkinnedMesh.frustumCulled = false;
-    root.add(bodySkinnedMesh);
+    entityBodyGroup.add(bodySkinnedMesh);
 
     root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(bones);
     bodySkinnedMesh.bind(skeleton);
 
+    // Localized Shadow Void group (only turns pitch black right where the monster stands on vanish)
+    const shadowVoidGroup = new THREE.Group();
+    shadowVoidGroup.visible = false;
+    root.add(shadowVoidGroup);
+    this.shadowVoidGroup = shadowVoidGroup;
+
+    const voidTex = ProceduralTextures.getShadowVoidTexture();
+    const shadowVoidMat = new THREE.MeshBasicMaterial({
+      map: voidTex,
+      color: 0x000000,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.shadowVoidMat = shadowVoidMat;
+
+    const shadowCoreMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    this.shadowCoreMat = shadowCoreMat;
+
+    const voidPlaneGeo = new THREE.PlaneGeometry(1.75, 2.55);
+    for (let i = 0; i < 3; i++) {
+      const plane = new THREE.Mesh(voidPlaneGeo, shadowVoidMat);
+      plane.position.set(0, 1.18, 0);
+      plane.rotation.y = (i * Math.PI) / 3;
+      shadowVoidGroup.add(plane);
+    }
+    const core = new THREE.Mesh(new THREE.SphereGeometry(0.68, 12, 10), shadowCoreMat);
+    core.scale.set(0.95, 1.55, 0.95);
+    core.position.set(0, 1.12, 0);
+    shadowVoidGroup.add(core);
+
     // Apply creature scale AFTER binding so boneInverses stay clean in root-local meters
     root.scale.set(1.13, 1.13, 1.13);
 
-    root.traverse((obj) => {
+    entityBodyGroup.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         obj.castShadow = true;
         obj.receiveShadow = false;
@@ -1086,39 +1168,125 @@ export class GreenEntityModel {
   }
 
   /**
-   * 0 = clean friendly original dancing alien look (white sclera, toothless wide smile)
-   * 1 = terrifying monster version (bloodshot eyes, emergent jagged teeth, huge unhinged jaw)
+   * 0 = exact cheerful GIF dancing alien (bright smooth lime skin, white expressive eyes, toothless smile)
+   * 1 = terrifying monster version (corpse-green veins, sunken black eye sockets, bloodshot rim, frowning brows, long jagged fangs)
    */
   setHorrorMorph(morph: number): void {
     const m = THREE.MathUtils.clamp(morph, 0, 1);
     this.horrorMorph = m;
 
+    const wantHorror = m >= 0.38;
+    if (wantHorror !== this.usingHorrorTextures) {
+      this.usingHorrorTextures = wantHorror;
+      this.rig.skinMaterial.map = wantHorror ? this.horrorSkinTex : this.friendlySkinTex;
+      this.detailSkinMaterial.map = this.rig.skinMaterial.map;
+      this.faceMaterial.map = wantHorror ? this.horrorFaceTex : this.friendlyFaceTex;
+      this.rig.skinMaterial.needsUpdate = true;
+      this.detailSkinMaterial.needsUpdate = true;
+      this.faceMaterial.needsUpdate = true;
+    }
+
     this.horrorEyeOverlayMat.opacity = m * this.currentOpacity;
     const showTeeth = m > 0.08;
     this.upperTeethGroup.visible = showTeeth;
     this.lowerTeethGroup.visible = showTeeth;
-    const tScaleY = Math.max(0.05, m * 1.42);
-    this.upperTeethGroup.scale.set(1 + m * 0.24, tScaleY, 1 + m * 0.14);
-    this.lowerTeethGroup.scale.set(1 + m * 0.24, tScaleY, 1 + m * 0.14);
+    const tScaleY = Math.max(0.05, m * 1.62);
+    this.upperTeethGroup.scale.set(1 + m * 0.28, tScaleY, 1 + m * 0.16);
+    this.lowerTeethGroup.scale.set(1 + m * 0.28, tScaleY, 1 + m * 0.16);
+
+    // Scowl brows only appear as he becomes terrifying
+    this.scowlBrows.visible = m > 0.15;
+    this.scowlBrows.scale.setScalar(THREE.MathUtils.clamp((m - 0.15) / 0.85, 0.05, 1));
+
+    // Socket rims invisible in GIF alien form (m=0), deep bruised hollow rings at m=1
+    for (const rim of this.lidRims) {
+      rim.visible = m > 0.12;
+    }
 
     this.rig.skinMaterial.color
-      .setHex(0xb2ee5c)
-      .lerp(new THREE.Color(0x9ae44e), m);
+      .setHex(0xbef66a)
+      .lerp(new THREE.Color(0x88bc44), m);
     this.detailSkinMaterial.color.copy(this.rig.skinMaterial.color);
     this.faceMaterial.color
-      .setHex(0xb6f260)
-      .lerp(new THREE.Color(0x9ee852), m);
+      .setHex(0xc4fa6e)
+      .lerp(new THREE.Color(0x8ec248), m);
+
+    this.rig.skinMaterial.emissive.setHex(0x22440b).lerp(new THREE.Color(0x040702), m);
+    this.rig.skinMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.28, 0.12, m);
+    this.detailSkinMaterial.emissive.copy(this.rig.skinMaterial.emissive);
+    this.detailSkinMaterial.emissiveIntensity = this.rig.skinMaterial.emissiveIntensity;
+    this.faceMaterial.emissive.copy(this.rig.skinMaterial.emissive);
+    this.faceMaterial.emissiveIntensity = this.rig.skinMaterial.emissiveIntensity;
+
     this.darkSocketMat.color
-      .setHex(0x284414)
-      .lerp(new THREE.Color(0x0b1406), m);
+      .setHex(0x3a641c)
+      .lerp(new THREE.Color(0x070404), m);
+    this.darkSocketMat.opacity = m * this.currentOpacity;
 
     if (this.quality !== 'low') {
-      this.rig.skinMaterial.bumpScale = 0.018 + m * 0.022;
+      this.rig.skinMaterial.bumpScale = 0.008 + m * 0.036;
       this.detailSkinMaterial.bumpScale = this.rig.skinMaterial.bumpScale;
-      this.faceMaterial.bumpScale = 0.02 + m * 0.026;
+      this.faceMaterial.bumpScale = 0.009 + m * 0.04;
     }
 
     this.setJawOpen(this.lastJawAmount);
+  }
+
+  triggerLocalBlackout(duration = 1.05, hideAfter = true): void {
+    this.voidDuration = Math.max(0.45, duration);
+    this.voidTimer = this.voidDuration;
+    this.hideBodyAfterVoid = hideAfter;
+    this.rig.root.visible = true;
+    this.shadowVoidGroup.visible = true;
+    this.shadowVoidGroup.scale.setScalar(0.5);
+    this.shadowVoidMat.opacity = 0.35;
+    this.shadowCoreMat.opacity = 0.25;
+  }
+
+  updateShadowVoid(dt: number): void {
+    if (this.voidTimer <= 0) return;
+    this.voidTimer = Math.max(0, this.voidTimer - dt);
+    const elapsed = this.voidDuration - this.voidTimer;
+    const u = elapsed / this.voidDuration;
+
+    if (u < 0.26) {
+      // Ink-black darkness surges sharply right around the monster's spot
+      const k = u / 0.26;
+      const ease = 1 - (1 - k) * (1 - k);
+      this.shadowVoidMat.opacity = 0.98 * ease;
+      this.shadowCoreMat.opacity = 0.95 * ease;
+      this.shadowVoidGroup.scale.setScalar(THREE.MathUtils.lerp(0.45, 1.12, ease));
+      if (this.hideBodyAfterVoid && u > 0.14) {
+        this.setOpacity(Math.max(0, 1 - (u - 0.14) / 0.12));
+      }
+    } else if (u < 0.58) {
+      // Solid black void holds at the spot while monster has vanished inside it
+      this.shadowVoidMat.opacity = 0.98;
+      this.shadowCoreMat.opacity = 0.95;
+      this.shadowVoidGroup.scale.setScalar(1.12 + Math.sin(elapsed * 22) * 0.03);
+      if (this.hideBodyAfterVoid) {
+        this.setOpacity(0);
+      }
+    } else {
+      // Darkness dissolves leaving empty hallway
+      const out = (u - 0.58) / 0.42;
+      const fade = (1 - out) * (1 - out);
+      this.shadowVoidMat.opacity = 0.98 * fade;
+      this.shadowCoreMat.opacity = 0.95 * fade;
+      this.shadowVoidGroup.scale.setScalar(THREE.MathUtils.lerp(1.12, 1.38, out));
+      if (this.hideBodyAfterVoid) {
+        this.setOpacity(0);
+      }
+    }
+
+    if (this.voidTimer <= 0) {
+      this.shadowVoidGroup.visible = false;
+      this.shadowVoidMat.opacity = 0;
+      this.shadowCoreMat.opacity = 0;
+      if (this.currentOpacity <= 0.02) {
+        this.rig.root.visible = false;
+      }
+    }
   }
 
   updateEyeGaze(targetWorldPos: THREE.Vector3 | null): void {
@@ -1156,21 +1324,21 @@ export class GreenEntityModel {
     const m = this.horrorMorph;
     const openFactor = Math.max(0, (clamped - 0.15) / 0.85);
 
-    this.rig.jawPivot.rotation.x = clamped * (0.76 + m * 0.36);
+    this.rig.jawPivot.rotation.x = clamped * (0.76 + m * 0.42);
     this.rig.jawPivot.position.y = 0.032;
     this.rig.jawPivot.scale.set(
-      1 + m * openFactor * 0.32,
-      1 + m * openFactor * 0.48,
-      1 + m * openFactor * 0.22
+      1 + m * openFactor * 0.36,
+      1 + m * openFactor * 0.55,
+      1 + m * openFactor * 0.26
     );
     this.innerMouthBackdrop.scale.set(
-      0.86 + m * openFactor * 0.32,
-      0.72 + m * openFactor * 0.56,
-      0.56 + m * openFactor * 0.22
+      0.86 + m * openFactor * 0.36,
+      0.72 + m * openFactor * 0.62,
+      0.56 + m * openFactor * 0.26
     );
 
-    this.rig.browPivot.position.y = 0.16 - clamped * 0.01;
-    this.rig.browPivot.rotation.x = clamped * 0.22;
+    this.rig.browPivot.position.y = 0.16 - clamped * 0.012 - m * 0.008;
+    this.rig.browPivot.rotation.x = clamped * 0.22 + m * 0.16;
     this.rig.head.scale.set(1.0, 1.0, 1.0);
   }
 
@@ -1178,12 +1346,19 @@ export class GreenEntityModel {
     const clamped = THREE.MathUtils.clamp(alpha, 0, 1);
     if (
       Math.abs(clamped - this.currentOpacity) < 0.005 &&
-      !(clamped === 0 && this.rig.root.visible)
+      !(clamped === 0 && this.entityBodyGroup.visible)
     ) {
       return;
     }
     this.currentOpacity = clamped;
-    this.rig.root.visible = clamped > 0.02;
+    if (clamped > 0.9 && this.voidTimer > 0) {
+      this.voidTimer = 0;
+      this.shadowVoidGroup.visible = false;
+      this.shadowVoidMat.opacity = 0;
+      this.shadowCoreMat.opacity = 0;
+    }
+    this.entityBodyGroup.visible = clamped > 0.02;
+    this.rig.root.visible = clamped > 0.02 || this.voidTimer > 0;
     const isTransparent = clamped < 0.99;
 
     for (const mat of this.rig.allFadeMaterials) {
@@ -1191,9 +1366,13 @@ export class GreenEntityModel {
         mat.transparent = true;
         mat.opacity = this.horrorMorph * clamped;
         mat.depthWrite = false;
+      } else if (mat === this.darkSocketMat) {
+        mat.transparent = true;
+        mat.opacity = this.horrorMorph * clamped;
+        mat.depthWrite = !isTransparent;
       } else if (mat === this.catchlightMat) {
         mat.transparent = true;
-        mat.opacity = 0.46 * clamped;
+        mat.opacity = (0.62 - this.horrorMorph * 0.18) * clamped;
         mat.depthWrite = false;
       } else {
         mat.transparent = isTransparent;
@@ -1211,5 +1390,7 @@ export class GreenEntityModel {
     for (const mat of this.rig.allFadeMaterials) {
       mat.dispose();
     }
+    this.shadowVoidMat.dispose();
+    this.shadowCoreMat.dispose();
   }
 }

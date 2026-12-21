@@ -855,6 +855,7 @@ export class GameEngine {
           <button class="btn" data-tm-scare="PEEKER_MISSING_OBSERVER" style="padding:4px 5px; font-size:10px;">Peek B: Missing</button>
           <button class="btn" data-tm-scare="PEEKER_CORNER_CHARGE" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Peek C: Charge</button>
           <button class="btn" data-tm-scare="CORNER_AMBUSH" style="padding:4px 5px; font-size:10px; border-color:rgba(210,120,70,0.45);">Corner Ambush</button>
+          <button class="btn" data-tm-scare="CORNER_AMBUSH_FEINT" style="padding:4px 5px; font-size:10px; border-color:rgba(220,165,70,0.5);">Corner Feint</button>
           <button class="btn" data-tm-scare="PEEKER_FALSE_DISAPPEAR" style="padding:4px 5px; font-size:10px;">Peek D: False</button>
           <button class="btn" data-tm-scare="SUDDEN_CLOSE" style="padding:4px 5px; font-size:10px; border-color:rgba(220,165,70,0.5);">Close Non-Lethal</button>
           <button class="btn" data-tm-scare="CORNER_APPEARANCE" style="padding:4px 5px; font-size:10px;">Corner Appear</button>

@@ -105,6 +105,7 @@ export class EntityShowcase {
     // Instantiate The Green Entity
     this.entityModel = new GreenEntityModel(quality);
     this.animator = new GreenEntityAnimator(this.entityModel);
+    this.animator.setDanceRange(1.15);
     this.scene.add(this.entityModel.rig.root);
 
     this.buildUI(uiRoot, onExit);
@@ -129,7 +130,7 @@ export class EntityShowcase {
       <div class="vignette"></div>
       <div class="panel showcase-header interactive">
         <h2>THE GREEN ENTITY — LAB</h2>
-        <p>Drag to orbit • Scroll to zoom • Inspect all 9 animation states, neck-only STARE rotation, and zero torso clipping from every angle.</p>
+        <p>Drag to orbit • Scroll to zoom • Compare GIF ALIEN vs NIGHTMARE MONSTER and inspect walking DANCE + zero torso clipping.</p>
       </div>
       <div class="panel showcase-bar interactive">
         ${states
@@ -138,6 +139,8 @@ export class EntityShowcase {
               `<button class="btn ${i === 0 ? 'active' : ''}" data-anim="${s}">${s}</button>`
           )
           .join('')}
+        <button class="btn" data-morph="0" style="border-color:rgba(130,220,70,0.55);color:#b9ef7b;">GIF ALIEN</button>
+        <button class="btn active" data-morph="1" style="border-color:rgba(220,70,70,0.55);color:#e48888;">MONSTER</button>
         <button class="btn" data-cam="front">FRONT</button>
         <button class="btn" data-cam="side">SIDE</button>
         <button class="btn" data-cam="back">BACK</button>
@@ -145,6 +148,15 @@ export class EntityShowcase {
         ${onExit ? `<button class="btn danger" id="exit-showcase">BACK TO MENU</button>` : ''}
       </div>
     `;
+
+    const morphButtons = uiRoot.querySelectorAll<HTMLButtonElement>('[data-morph]');
+    morphButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = Number(btn.dataset.morph || '1');
+        this.entityModel.setHorrorMorph(val);
+        morphButtons.forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
 
     const animButtons = uiRoot.querySelectorAll<HTMLButtonElement>('[data-anim]');
     animButtons.forEach((btn) => {

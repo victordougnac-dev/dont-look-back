@@ -193,12 +193,21 @@ export class AudioEngine {
       }
     }
 
-    // Distant environmental building clanks / pipe groans
+    // Varied unsettling ambient sounds (creaking doors, metal scrapes, whispers, building groans)
     this.ambientClankTimer -= dt;
     if (this.ambientClankTimer <= 0) {
-      this.ambientClankTimer = 11 + Math.random() * 14;
+      this.ambientClankTimer = 8.5 + Math.random() * 9.5;
       if (pacing !== 'CHASE' && !isStaring) {
-        this.playDistantIndustrialGroan();
+        const r = Math.random();
+        if (r < 0.36) {
+          this.playCreakingDoor();
+        } else if (r < 0.62) {
+          this.playDistantMetalScrape();
+        } else if (r < 0.82) {
+          this.playEerieWhisperBreath();
+        } else {
+          this.playDistantIndustrialGroan();
+        }
       }
     }
   }
@@ -971,6 +980,123 @@ export class AudioEngine {
     gain.connect(this.sfxGain);
     sub.start(now);
     sub.stop(now + 0.3);
+  }
+
+  /**
+   * Creepy slow wooden/hinge door creaking open somewhere nearby in the dark building.
+   */
+  playCreakingDoor(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+
+    // Resonant metallic hinge groan with slow pitch bend + irregular stick-slip vibrato
+    const hinge = this.ctx.createOscillator();
+    const vib = this.ctx.createOscillator();
+    const vibGain = this.ctx.createGain();
+    const bp = this.ctx.createBiquadFilter();
+    const gain = this.ctx.createGain();
+
+    hinge.type = 'sawtooth';
+    const base = 185 + Math.random() * 65;
+    hinge.frequency.setValueAtTime(base, now);
+    hinge.frequency.linearRampToValueAtTime(base * 1.48, now + 0.55);
+    hinge.frequency.linearRampToValueAtTime(base * 1.12, now + 1.05);
+    hinge.frequency.exponentialRampToValueAtTime(base * 0.72, now + 1.55);
+
+    vib.type = 'triangle';
+    vib.frequency.setValueAtTime(16, now);
+    vib.frequency.linearRampToValueAtTime(7.5, now + 1.3);
+    vibGain.gain.setValueAtTime(28, now);
+    vib.connect(vibGain);
+    vibGain.connect(hinge.frequency);
+
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(520, now);
+    bp.frequency.linearRampToValueAtTime(920, now + 0.7);
+    bp.Q.value = 4.2;
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.085, now + 0.16);
+    gain.gain.setValueAtTime(0.072, now + 0.85);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.6);
+
+    hinge.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxGain);
+    hinge.start(now);
+    vib.start(now);
+    hinge.stop(now + 1.64);
+    vib.stop(now + 1.64);
+
+    // Subtle soft latch click just before the door begins swinging open
+    const click = this.ctx.createBufferSource();
+    click.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 1800;
+    hp.Q.value = 2.0;
+    const clickGain = this.ctx.createGain();
+    clickGain.gain.setValueAtTime(0.09, now);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    click.connect(hp);
+    hp.connect(clickGain);
+    clickGain.connect(this.sfxGain);
+    click.start(now, 0, 0.06);
+  }
+
+  /**
+   * Distant echoing metal scrape down an unseen corridor.
+   */
+  playDistantMetalScrape(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1150, now);
+    bp.frequency.exponentialRampToValueAtTime(420, now + 1.35);
+    bp.Q.value = 8.5;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.075, now + 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0.1, 1.45);
+  }
+
+  /**
+   * Soft eerie inhuman breath / whisper behind the walls.
+   */
+  playEerieWhisperBreath(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, now);
+    bp.frequency.linearRampToValueAtTime(880, now + 1.1);
+    bp.Q.value = 3.2;
+
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.068, now + 0.35);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 1.25);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(this.sfxGain);
+    src.start(now, 0.2, 1.3);
   }
 
   dispose(): void {
