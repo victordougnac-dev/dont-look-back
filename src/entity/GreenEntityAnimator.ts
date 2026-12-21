@@ -474,17 +474,17 @@ export class GreenEntityAnimator {
         danceFingerSplay = sweepFront;
 
         const grooveWeight = 1 - sweepFront * 0.85;
-        const hipPush = (0.125 * thrust - 0.02 * tuck) * grooveWeight;
+        const hipPush = (0.15 * thrust - 0.025 * tuck) * grooveWeight;
 
         pelvisRotY = bodyYaw * 0.92;
         chestRotY = bodyYaw * 0.08;
         pelvisX = Math.sin(bodyYaw) * hipPush;
         pelvisZ = Math.cos(bodyYaw) * hipPush;
-        pelvisRotZ = Math.sin(beat * 0.5) * 0.03 * grooveWeight;
+        pelvisRotZ = Math.sin(beat * 0.5) * 0.035 * grooveWeight;
 
         // S-curve back arch during every forward hip thrust (F04, F12, F20, F68...)
-        spineRotX = (0.07 * tuck - 0.31 * thrust) * grooveWeight + 0.14 * sweepFront;
-        chestRotX = (0.04 * tuck - 0.19 * thrust) * grooveWeight + 0.08 * sweepFront;
+        spineRotX = (0.05 * tuck - 0.36 * thrust) * grooveWeight + 0.14 * sweepFront;
+        chestRotX = (0.03 * tuck - 0.22 * thrust) * grooveWeight + 0.08 * sweepFront;
         spineRotZ = 0;
         chestRotZ = 0;
 
