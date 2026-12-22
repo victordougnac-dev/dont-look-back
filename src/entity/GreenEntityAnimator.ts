@@ -448,12 +448,12 @@ export class GreenEntityAnimator {
       }
 
       case 'DANCE': {
-        // Exact 120-frame / 8.0s choreography broken down from OGC.gif (533ms per thrust beat):
-        // - 0.00 -> 3.40s (F00..F50): Left-profile hip-thrust groove (body turned ~72° left, camera gaze, flat back palms)
-        // - 3.40 -> 4.00s (F51..F59): 180° front-sweep turnaround (arms extended forward, fingers splayed)
-        // - 4.00 -> 7.64s (F60..F115): Right-profile hip-thrust groove (body turned ~72° right, head tilts down then back to cam)
-        // - 7.64 -> 8.00s (F116..F119): Return front sweep into F00 loop
-        blendSpeed = 11.5 + 10.0 * this.danceTempo;
+        // Frame-accurate 120-frame / 8.0s OGC.gif choreography (533.3ms per beat):
+        // - F00..F50 (0.00->3.40s): Left-profile hip-thrust groove in place (near leg lifts high, S-curve back arch, palms flat behind hips)
+        // - F51..F59 (3.40->4.00s): Arms reach forward-splayed -> symmetric front hang pose (F57) -> right-profile pivot
+        // - F60..F115 (4.00->7.64s): Right-profile hip-thrust groove (head drops profile F60..F96, lifts back to cam F97..F115)
+        // - F116..F119 (7.64->8.00s): Return front sweep with open mouth & splayed fingers into F00 loop
+        blendSpeed = 14.0 + 12.0 * this.danceTempo;
         const prevDanceTime = this.danceTime;
         this.danceTime += clampedDt * this.danceTempo;
         const cycle = 8.0;
@@ -463,109 +463,133 @@ export class GreenEntityAnimator {
           this.danceVariation = (this.danceVariation + 1) % 3;
         }
 
-        // 533.3ms cycle = 15 cycles in 8.0s: peak knee-tuck at phase 0, peak pelvis-thrust at phase PI
-        const beat = this.danceTime * ((Math.PI * 2) / 0.5333);
-        const tuck = Math.pow(0.5 + 0.5 * Math.cos(beat), 1.35);
-        const thrust = Math.pow(0.5 - 0.5 * Math.cos(beat), 1.25);
+        const beatPhase = this.danceTime / 0.5333;
+        const beat = beatPhase * Math.PI * 2;
+        const beatIdx = Math.floor(beatPhase) % 15;
+        const tuck = Math.pow(0.5 + 0.5 * Math.cos(beat), 1.45);
+        const thrust = Math.pow(0.5 - 0.5 * Math.cos(beat), 1.3);
 
         // 0 = facing screen-LEFT (F00..F50), 1 = facing screen-RIGHT (F60..F115)
-        const rightFacing = smoothstep(0.425, 0.5, u) * (1 - smoothstep(0.955, 1.0, u));
-        const bodyYaw = THREE.MathUtils.lerp(-1.24, 1.24, rightFacing);
+        const rightFacing = smoothstep(0.425, 0.5, u) * (1 - smoothstep(0.956, 1.0, u));
+        const bodyYaw = THREE.MathUtils.lerp(-0.98, 0.98, rightFacing);
 
-        // Peak 1.0 during front turnarounds F52..F57 and F117..F119
-        const sweepA = Math.sin(Math.PI * smoothstep(0.425, 0.5, u));
-        const sweepB = Math.sin(Math.PI * smoothstep(0.955, 1.0, u));
-        const sweepFront = Math.min(1, sweepA + sweepB);
-        danceFingerSplay = sweepFront;
+        // Separate arm-reach sweep (F52..F55, F117..F119) vs dead-front hanging pose (F57)
+        const reachA = Math.sin(Math.PI * smoothstep(0.422, 0.472, u));
+        const reachB = Math.sin(Math.PI * smoothstep(0.956, 1.0, u));
+        const sweepArm = Math.min(1, reachA + reachB);
+        const hangFront = Math.sin(Math.PI * smoothstep(0.456, 0.498, u));
+        const turnBlend = Math.min(1, sweepArm + hangFront);
+        danceFingerSplay = Math.min(1, sweepArm + hangFront * 0.9);
 
-        const grooveWeight = 1 - sweepFront * 0.85;
-        const hipPush = (0.15 * thrust - 0.025 * tuck) * grooveWeight;
+        const grooveWeight = Math.max(0, 1 - turnBlend * 0.92);
+        const hipPush = (0.24 * thrust - 0.04 * tuck) * grooveWeight;
+        const swayX = this.danceTravelRange > 0 ? Math.sin(u * Math.PI * 2) * this.danceTravelRange : 0;
 
-        // Walk back and forth across the corridor/stage in sync with the left/right facing halves
-        const uLeft = smoothstep(0.02, 0.42, u);
-        const uRight = smoothstep(0.505, 0.95, u);
-        const stepSurge = Math.sin(beat - 0.6) * 0.042 * grooveWeight * this.danceTravelRange;
-        const walkX =
-          (1 - 2 * uLeft + 2 * uRight) * this.danceTravelRange +
-          stepSurge * (rightFacing < 0.5 ? -1 : 1);
-
-        pelvisRotY = bodyYaw * 0.92;
-        chestRotY = bodyYaw * 0.08;
-        pelvisX = Math.sin(bodyYaw) * hipPush + walkX;
+        pelvisRotY = bodyYaw * 0.88;
+        chestRotY = bodyYaw * 0.12;
+        pelvisX = Math.sin(bodyYaw) * hipPush + swayX;
         pelvisZ = Math.cos(bodyYaw) * hipPush;
-        pelvisRotZ = Math.sin(beat * 0.5) * 0.035 * grooveWeight;
+        const sCurvePelvis = 0.16 * thrust * grooveWeight;
+        pelvisRotX = sCurvePelvis;
+        pelvisRotZ = Math.sin(beat * 0.5) * 0.04 * grooveWeight;
 
         // S-curve back arch during every forward hip thrust (F04, F12, F20, F68...)
-        spineRotX = (0.05 * tuck - 0.36 * thrust) * grooveWeight + 0.14 * sweepFront;
-        chestRotX = (0.03 * tuck - 0.22 * thrust) * grooveWeight + 0.08 * sweepFront;
+        spineRotX = (0.04 * tuck - 0.44 * thrust) * grooveWeight + 0.14 * sweepArm;
+        chestRotX = (0.02 * tuck - 0.28 * thrust) * grooveWeight + 0.08 * sweepArm;
         spineRotZ = 0;
         chestRotZ = 0;
 
-        // Head gaze: F00..F50 faces camera; F60..F96 looks slightly down/side; F99..F115 snaps back to camera
+        // Head gaze: F00..F50 looks directly at camera; F60..F96 drops into profile; F97..F115 lifts back to camera
         const lookDownRight =
-          smoothstep(0.5, 0.54, u) * (1 - smoothstep(0.8, 0.86, u));
-        // During IntroSequence slowdown (danceTempo < 0.72), glance slightly off-axis so STARE head-turn pops
+          smoothstep(0.495, 0.535, u) * (1 - smoothstep(0.81, 0.875, u));
         const slowdownBias = this.danceTempo < 0.72 ? 0.55 : 0;
-        const camLock = Math.max(0.28, 1 - Math.max(lookDownRight * 0.72, slowdownBias));
+        const camLock = Math.max(0.22, 1 - Math.max(lookDownRight * 0.82, slowdownBias));
 
-        neckRotY = -bodyYaw * 0.55 * camLock;
-        headRotY = -bodyYaw * 0.45 * camLock;
-        neckRotX = -spineRotX * 0.48 + lookDownRight * 0.14;
-        headRotX = -chestRotX * 0.42 + lookDownRight * 0.22 - (1 - lookDownRight) * 0.04;
-        neckRotZ = rightFacing * 0.05 * (1 - lookDownRight);
-        headRotZ = (rightFacing ? 0.11 : -0.08) * (1 - lookDownRight) + thrust * 0.04;
+        neckRotY = -bodyYaw * 0.56 * camLock;
+        headRotY = -bodyYaw * 0.44 * camLock;
+        neckRotX = (-spineRotX * 0.46 + lookDownRight * 0.24 - 0.04 * sweepArm) * (1 - hangFront);
+        headRotX = (-chestRotX * 0.42 + lookDownRight * 0.28 - (1 - lookDownRight) * 0.05) * (1 - hangFront);
+        neckRotZ = rightFacing * 0.04 * (1 - lookDownRight) * (1 - hangFront);
+        headRotZ = ((rightFacing ? 0.08 : -0.06) * (1 - lookDownRight) + thrust * 0.04) * (1 - hangFront);
 
-        // Lead leg alternates cleanly with side: left leg tucks in F00..F50, right leg tucks in F60..F115
-        const leadHipX = (-0.52 - 0.74 * tuck + 0.08 * thrust) * grooveWeight - 0.32 * sweepFront;
-        const leadKneeX = (0.88 + 0.86 * tuck - 0.12 * thrust) * grooveWeight + 0.6 * sweepFront;
-        const leadAnkleX = (-0.34 - 0.16 * tuck) * grooveWeight - 0.26 * sweepFront;
+        // Camera-side (near) leg ALWAYS lifts high in front (rightLeg when facing left, leftLeg when facing right!)
+        const leadHipX =
+          (-0.56 - 0.78 * tuck - 0.08 * thrust) * grooveWeight - sCurvePelvis - 0.28 * sweepArm - 0.24 * hangFront;
+        const leadKneeX =
+          (0.96 + 0.90 * tuck + 0.20 * thrust) * grooveWeight + 0.52 * sweepArm + 0.48 * hangFront;
+        const leadAnkleX =
+          (-0.40 - 0.12 * tuck - 0.12 * thrust) * grooveWeight - 0.22 * sweepArm - 0.24 * hangFront;
 
-        const trailHipX = (-0.32 + 0.34 * thrust) * grooveWeight - 0.28 * sweepFront;
-        const trailKneeX = (0.64 - 0.06 * thrust) * grooveWeight + 0.54 * sweepFront;
-        const trailAnkleX = (-0.32 - 0.24 * thrust) * grooveWeight - 0.24 * sweepFront;
+        const trailHipX =
+          (-0.20 + 0.36 * thrust) * grooveWeight - sCurvePelvis - 0.24 * sweepArm - 0.24 * hangFront;
+        const trailKneeX =
+          (0.42 + 0.36 * thrust) * grooveWeight + 0.46 * sweepArm + 0.48 * hangFront;
+        const trailAnkleX =
+          (-0.22 - 0.60 * thrust) * grooveWeight - 0.20 * sweepArm - 0.24 * hangFront;
 
-        lHipX = THREE.MathUtils.lerp(leadHipX, trailHipX, rightFacing);
-        lKneeX = THREE.MathUtils.lerp(leadKneeX, trailKneeX, rightFacing);
-        lAnkleX = THREE.MathUtils.lerp(leadAnkleX, trailAnkleX, rightFacing);
-        lHipZ = -0.11 - 0.05 * sweepFront;
-        lHipY = -0.06;
-
-        rHipX = THREE.MathUtils.lerp(trailHipX, leadHipX, rightFacing);
-        rKneeX = THREE.MathUtils.lerp(trailKneeX, leadKneeX, rightFacing);
-        rAnkleX = THREE.MathUtils.lerp(trailAnkleX, leadAnkleX, rightFacing);
-        rHipZ = 0.11 + 0.05 * sweepFront;
+        rHipX = THREE.MathUtils.lerp(leadHipX, trailHipX, rightFacing);
+        rKneeX = THREE.MathUtils.lerp(leadKneeX, trailKneeX, rightFacing);
+        rAnkleX = THREE.MathUtils.lerp(leadAnkleX, trailAnkleX, rightFacing);
+        rHipZ = 0.11 + 0.05 * hangFront;
         rHipY = 0.06;
+
+        lHipX = THREE.MathUtils.lerp(trailHipX, leadHipX, rightFacing);
+        lKneeX = THREE.MathUtils.lerp(trailKneeX, leadKneeX, rightFacing);
+        lAnkleX = THREE.MathUtils.lerp(trailAnkleX, leadAnkleX, rightFacing);
+        lHipZ = -0.11 - 0.05 * hangFront;
+        lHipY = -0.06;
 
         const legReachL = 0.57 * Math.cos(lHipX) + 0.54 * Math.cos(lHipX + lKneeX);
         const legReachR = 0.57 * Math.cos(rHipX) + 0.54 * Math.cos(rHipX + rKneeX);
         const stanceReach =
           0.5 * (legReachL + legReachR + Math.sqrt((legReachL - legReachR) * (legReachL - legReachR) + 0.0016));
-        pelvisY = 0.07 + stanceReach * Math.cos(pelvisRotZ * 0.7);
+        pelvisY = 0.05 + stanceReach * Math.cos(pelvisRotZ * 0.7);
 
-        // Signature arms: swept down & behind hips with bent-back flat hands, sweeping forward with splayed fingers on turnaround
-        const backShX = 0.36 + 0.14 * thrust;
-        const backElbX = -0.22 - 0.1 * thrust;
-        const backWrX = 1.08 + 0.14 * thrust;
+        // Signature arms:
+        // - Groove: swept backward behind hips compensating chest arch, flat upturned palms
+        // - Turnaround reach (F52..F55, F117..F119): both arms reach forward (-1.10) with splayed fingers
+        // - Dead-front pose (F57): arms hang straight down beside hips with splayed fingers
+        const backShX = 0.56 + 0.48 * thrust;
+        const backElbX = -0.16 - 0.06 * thrust;
+        const backWrX = 1.04 + 0.12 * thrust;
 
-        const frontShX = -0.82;
-        const frontElbX = -0.44;
-        const frontWrX = -0.14;
+        const frontShX = -1.1;
+        const frontElbX = -0.3;
+        const frontWrX = -0.12;
 
-        lShoulderX = THREE.MathUtils.lerp(backShX, frontShX, sweepFront);
-        lShoulderY = THREE.MathUtils.lerp(-0.18, -0.12, sweepFront);
-        lShoulderZ = THREE.MathUtils.lerp(-0.23 - 0.04 * thrust, -0.46, sweepFront);
-        lElbowX = THREE.MathUtils.lerp(backElbX, frontElbX, sweepFront);
-        lWristX = THREE.MathUtils.lerp(backWrX, frontWrX, sweepFront);
-        lWristZ = THREE.MathUtils.lerp(-0.08, -0.2, sweepFront);
+        const hangShX = 0.04;
+        const hangElbX = -0.12;
+        const hangWrX = 0.05;
 
-        rShoulderX = THREE.MathUtils.lerp(backShX, frontShX, sweepFront);
-        rShoulderY = THREE.MathUtils.lerp(0.18, 0.12, sweepFront);
-        rShoulderZ = THREE.MathUtils.lerp(0.23 + 0.04 * thrust, 0.46, sweepFront);
-        rElbowX = THREE.MathUtils.lerp(backElbX, frontElbX, sweepFront);
-        rWristX = THREE.MathUtils.lerp(backWrX, frontWrX, sweepFront);
-        rWristZ = THREE.MathUtils.lerp(0.08, 0.2, sweepFront);
+        const wG = grooveWeight;
+        const wR = sweepArm;
+        const wH = hangFront;
+        const wNorm = Math.max(0.001, wG + wR + wH);
 
-        jawTarget = 0.24 + thrust * 0.14 + sweepFront * 0.12;
+        lShoulderX = (backShX * wG + frontShX * wR + hangShX * wH) / wNorm;
+        lShoulderY = (-0.18 * wG - 0.14 * wR - 0.06 * wH) / wNorm;
+        lShoulderZ = ((-0.22 - 0.04 * thrust) * wG - 0.42 * wR - 0.24 * wH) / wNorm;
+        lElbowX = (backElbX * wG + frontElbX * wR + hangElbX * wH) / wNorm;
+        lWristX = (backWrX * wG + frontWrX * wR + hangWrX * wH) / wNorm;
+        lWristZ = (-0.08 * wG - 0.18 * wR - 0.04 * wH) / wNorm;
+
+        rShoulderX = (backShX * wG + frontShX * wR + hangShX * wH) / wNorm;
+        rShoulderY = (0.18 * wG + 0.14 * wR + 0.06 * wH) / wNorm;
+        rShoulderZ = ((0.22 + 0.04 * thrust) * wG + 0.42 * wR + 0.24 * wH) / wNorm;
+        rElbowX = (backElbX * wG + frontElbX * wR + hangElbX * wH) / wNorm;
+        rWristX = (backWrX * wG + frontWrX * wR + hangWrX * wH) / wNorm;
+        rWristZ = (0.08 * wG + 0.18 * wR + 0.04 * wH) / wNorm;
+
+        // Singing mouth opens on alternating beats & reach sweep, then closes to calm smile on F57 front hang
+        const singingBeat =
+          beatIdx === 1 ||
+          beatIdx === 2 ||
+          beatIdx === 4 ||
+          beatIdx === 5 ||
+          beatIdx === 7 ||
+          beatIdx === 13 ||
+          beatIdx === 14;
+        jawTarget = hangFront > 0.45 ? 0.04 : sweepArm > 0.35 ? 0.56 : singingBeat ? 0.52 : 0.04;
         break;
       }
 

@@ -187,11 +187,11 @@ function createSeamlessSkinnedBodyGeometry(radialTrunk = 18, radialLimb = 10): T
     { y: 1.515, z: 0.006, rx: 0.108, rz: 0.07 },
     { y: 1.585, z: 0.006, rx: 0.124, rz: 0.077 },
     { y: 1.655, z: 0.004, rx: 0.132, rz: 0.078 },
-    { y: 1.705, z: 0.006, rx: 0.106, rz: 0.064 },
-    { y: 1.745, z: 0.01, rx: 0.066, rz: 0.049 },
-    { y: 1.778, z: 0.012, rx: 0.046, rz: 0.044 },
-    { y: 1.825, z: 0.016, rx: 0.04, rz: 0.04 },
-    { y: 1.882, z: 0.022, rx: 0.036, rz: 0.036 },
+    { y: 1.705, z: 0.006, rx: 0.094, rz: 0.06 },
+    { y: 1.745, z: 0.01, rx: 0.052, rz: 0.044 },
+    { y: 1.778, z: 0.012, rx: 0.038, rz: 0.036 },
+    { y: 1.825, z: 0.016, rx: 0.034, rz: 0.033 },
+    { y: 1.882, z: 0.022, rx: 0.031, rz: 0.031 },
   ];
 
   const trunkRings: TubeRing[] = trunkProfiles.map((p) => {
@@ -228,7 +228,7 @@ function createSeamlessSkinnedBodyGeometry(radialTrunk = 18, radialLimb = 10): T
   });
   appendTube(trunkRings, radialTrunk, true, true);
 
-  // 2. CONTINUOUS ARMS: nested inside upper chest -> deltoid arch -> bicep -> elbow -> forearm -> wrist -> sculpted palm
+  // 2. CONTINUOUS ARMS: nested inside upper chest -> smooth rounded shoulders (no spiky horns!) -> forearm -> palm
   for (const side of [-1, 1] as const) {
     const shBone = side === -1 ? 5 : 8;
     const elBone = side === -1 ? 6 : 9;
@@ -243,127 +243,126 @@ function createSeamlessSkinnedBodyGeometry(radialTrunk = 18, radialLimb = 10): T
       t: [number, number, number];
       blend: { indices: [number, number, number, number]; weights: [number, number, number, number] };
     }> = [
-      // Anchored deep inside chest shoulder so deltoid flesh stretches continuously with ZERO seams
       {
         x: side * 0.088,
-        y: 1.685,
-        rx: 0.054,
-        rz: 0.054,
-        t: [side * 0.92, 0.36, 0],
+        y: 1.652,
+        rx: 0.046,
+        rz: 0.045,
+        t: [side * 0.9, -0.18, 0],
         blend: blendTwoBones(chestBone, shBone, 0.0),
       },
       {
-        x: side * 0.122,
-        y: 1.718,
-        rx: 0.044,
-        rz: 0.043,
-        t: [side * 0.85, -0.45, 0],
-        blend: blendTwoBones(chestBone, shBone, 0.42),
+        x: side * 0.118,
+        y: 1.643,
+        rx: 0.038,
+        rz: 0.037,
+        t: [side * 0.72, -0.68, 0],
+        blend: blendTwoBones(chestBone, shBone, 0.35),
       },
       {
-        x: side * 0.146,
-        y: 1.685,
-        rx: 0.034,
-        rz: 0.033,
-        t: [side * 0.35, -0.94, 0],
-        blend: blendTwoBones(chestBone, shBone, 0.82),
-      },
-      {
-        x: side * 0.148,
+        x: side * 0.14,
         y: 1.615,
-        rx: 0.028,
-        rz: 0.027,
+        rx: 0.03,
+        rz: 0.029,
+        t: [side * 0.25, -0.97, 0],
+        blend: blendTwoBones(chestBone, shBone, 0.72),
+      },
+      {
+        x: side * 0.145,
+        y: 1.565,
+        rx: 0.025,
+        rz: 0.025,
         t: [0, -1, 0],
         blend: blendTwoBones(chestBone, shBone, 1.0),
       },
       {
-        x: side * 0.146,
+        x: side * 0.145,
         y: 1.46,
-        rx: 0.024,
-        rz: 0.023,
+        rx: 0.023,
+        rz: 0.022,
         t: [0, -1, 0],
         blend: blendTwoBones(shBone, elBone, 0.0),
       },
-      // Smooth continuous elbow flex region (y = 1.25)
+      // Smooth continuous elbow flex region (y = 1.31)
       {
         x: side * 0.145,
-        y: 1.32,
-        rx: 0.022,
-        rz: 0.022,
+        y: 1.36,
+        rx: 0.021,
+        rz: 0.021,
         t: [0, -1, 0],
         blend: blendTwoBones(shBone, elBone, 0.18),
       },
       {
         x: side * 0.145,
-        y: 1.25,
-        rx: 0.024,
-        rz: 0.024,
+        y: 1.31,
+        rx: 0.023,
+        rz: 0.023,
         t: [0, -1, 0],
         blend: blendTwoBones(shBone, elBone, 0.52),
       },
       {
         x: side * 0.145,
-        y: 1.18,
-        rx: 0.023,
-        rz: 0.022,
+        y: 1.26,
+        rx: 0.022,
+        rz: 0.021,
         t: [0, -1, 0],
         blend: blendTwoBones(shBone, elBone, 0.86),
       },
-      // Tapered muscular forearm down to wrist (y = 0.73)
+      // Tapered smooth forearm down to wrist (y = 0.98)
       {
         x: side * 0.145,
-        y: 1.02,
-        rx: 0.021,
-        rz: 0.02,
+        y: 1.15,
+        rx: 0.02,
+        rz: 0.019,
         t: [0, -1, 0],
         blend: blendTwoBones(elBone, wrBone, 0.0),
       },
       {
         x: side * 0.145,
-        y: 0.84,
+        y: 1.06,
         rx: 0.017,
         rz: 0.016,
         t: [0, -1, 0],
-        blend: blendTwoBones(elBone, wrBone, 0.06),
+        blend: blendTwoBones(elBone, wrBone, 0.15),
       },
       {
         x: side * 0.145,
-        y: 0.765,
+        y: 1.01,
         rx: 0.016,
         rz: 0.015,
         t: [0, -1, 0],
-        blend: blendTwoBones(elBone, wrBone, 0.35),
+        blend: blendTwoBones(elBone, wrBone, 0.45),
       },
       {
         x: side * 0.145,
-        y: 0.72,
+        y: 0.975,
         rx: 0.017,
         rz: 0.014,
         t: [0, -1, 0],
-        blend: blendTwoBones(elBone, wrBone, 0.82),
+        blend: blendTwoBones(elBone, wrBone, 0.65),
       },
-      // Sculpted flattened organic palm replacing rectangular BoxGeometry!
+      // Sculpted flattened organic palm (y = 0.90)
       {
         x: side * 0.145,
-        y: 0.682,
-        rx: 0.025,
-        rz: 0.011,
+        y: 0.946,
+        rx: 0.024,
+        rz: 0.012,
+        t: [0, -1, 0],
+        blend: blendTwoBones(elBone, wrBone, 0.92),
+      },
+      {
+        x: side * 0.145,
+        y: 0.916,
+        rx: 0.021,
+        rz: 0.01,
         t: [0, -1, 0],
         blend: blendTwoBones(elBone, wrBone, 1.0),
       },
       {
         x: side * 0.145,
-        y: 0.642,
-        rx: 0.022,
-        rz: 0.009,
-        t: [0, -1, 0],
-        blend: blendTwoBones(elBone, wrBone, 1.0),
-      },
-      {
-        x: side * 0.145,
-        y: 0.625,
-        rx: 0.011,
-        rz: 0.005,
+        y: 0.9,
+        rx: 0.012,
+        rz: 0.006,
         t: [0, -1, 0],
         blend: blendTwoBones(elBone, wrBone, 1.0),
       },
@@ -638,25 +637,25 @@ function createCoherentSkullGeometry(): THREE.BufferGeometry {
 }
 
 function createCoherentJawGeometry(): THREE.BufferGeometry {
-  // Compact V-tapered alien mandible tucked cleanly inside cheek lines (download_2.webp)
-  const geo = new THREE.SphereGeometry(0.068, 22, 16);
+  // Sleek tucked alien mandible aligned cleanly inside lower cheek contour (ref_zoom.png)
+  const geo = new THREE.SphereGeometry(0.062, 22, 16);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     let x = pos.getX(i);
     let y = pos.getY(i);
     let z = pos.getZ(i);
 
-    x *= 1.1;
-    y *= 0.56;
-    z *= 1.2;
+    x *= 0.98;
+    y *= 0.46;
+    z *= 0.96;
 
-    if (z > 0.01) {
-      const chinT = Math.min(1, (z - 0.01) / 0.075);
-      x *= 1.0 - chinT * 0.42;
+    if (z > 0.008) {
+      const chinT = Math.min(1, (z - 0.008) / 0.062);
+      x *= 1.0 - chinT * 0.44;
     }
-    if (y > 0.003) {
-      const centerT = Math.max(0, 1 - Math.abs(x) / 0.07);
-      y = 0.003 + (y - 0.003) * (0.28 - centerT * 0.2);
+    if (y > 0.002) {
+      const centerT = Math.max(0, 1 - Math.abs(x) / 0.064);
+      y = 0.002 + (y - 0.002) * (0.24 - centerT * 0.16);
     }
     pos.setXYZ(i, x, y, z);
   }
@@ -863,30 +862,30 @@ export class GreenEntityModel {
     // Eyes embedded naturally in orbital sockets: bright expressive GIF eyes (m=0) -> bloodshot pitch-black voids (m=1)
     const buildEye = (side: -1 | 1): THREE.Group => {
       const eyePivot = new THREE.Group();
-      eyePivot.position.set(side * 0.054, 0.106, 0.101);
-      eyePivot.rotation.z = side * 0.08;
-      eyePivot.rotation.y = side * 0.16;
+      eyePivot.position.set(side * 0.047, 0.105, 0.097);
+      eyePivot.rotation.z = side * 0.05;
+      eyePivot.rotation.y = side * 0.13;
       head.add(eyePivot);
 
       const eyeball = new THREE.Mesh(
         new THREE.SphereGeometry(0.041, 18, 16),
         eyeMat
       );
-      eyeball.scale.set(1.06, 1.05, 0.82);
+      eyeball.scale.set(0.98, 1.04, 0.82);
       eyePivot.add(eyeball);
 
       const horrorOverlay = new THREE.Mesh(
         new THREE.SphereGeometry(0.0418, 18, 16),
         horrorEyeOverlayMat
       );
-      horrorOverlay.scale.set(1.06, 1.05, 0.82);
+      horrorOverlay.scale.set(0.98, 1.04, 0.82);
       eyePivot.add(horrorOverlay);
 
       const lidRim = new THREE.Mesh(
         new THREE.TorusGeometry(0.04, 0.0036, 6, 16),
         darkSocketMat
       );
-      lidRim.scale.set(1.08, 1.08, 0.52);
+      lidRim.scale.set(1.02, 1.06, 0.52);
       lidRim.position.set(0, 0, 0.005);
       eyePivot.add(lidRim);
       this.lidRims.push(lidRim);
@@ -928,19 +927,20 @@ export class GreenEntityModel {
 
     // Compact coherent Lower Jaw aligned seamlessly to the V-tapered cheeks
     const jawPivot = new THREE.Group();
-    jawPivot.position.set(0, 0.032, 0.008);
+    jawPivot.position.set(0, 0.046, 0.002);
     head.add(jawPivot);
 
     const jawBlackInterior = new THREE.Mesh(
-      new THREE.SphereGeometry(0.052, 12, 8),
+      new THREE.SphereGeometry(0.046, 12, 8),
       mouthVoidMat
     );
-    jawBlackInterior.scale.set(0.92, 0.32, 0.66);
-    jawBlackInterior.position.set(0, -0.003, 0.038);
+    jawBlackInterior.scale.set(0.88, 0.28, 0.62);
+    jawBlackInterior.position.set(0, -0.003, 0.034);
     jawPivot.add(jawBlackInterior);
 
     const lowerJawMesh = new THREE.Mesh(createCoherentJawGeometry(), detailSkinMaterial);
-    lowerJawMesh.position.set(0, -0.024, 0.046);
+    lowerJawMesh.scale.set(0.92, 0.92, 0.86);
+    lowerJawMesh.position.set(0, -0.02, 0.036);
     jawPivot.add(lowerJawMesh);
 
     const lowerTeethGroup = new THREE.Group();
@@ -965,47 +965,47 @@ export class GreenEntityModel {
     // Arm bone chains (mesh comes from seamless SkinnedMesh; fingers attach cleanly into sculpted palm)
     const buildArmBones = (side: -1 | 1): ArmRig => {
       const shoulder = new THREE.Bone();
-      shoulder.position.set(side * 0.145, 0.225, 0);
+      shoulder.position.set(side * 0.125, 0.148, 0);
       shoulder.rotation.order = 'ZYX';
       chest.add(shoulder);
 
       const elbow = new THREE.Bone();
-      elbow.position.set(0, -0.47, 0);
+      elbow.position.set(0, -0.34, 0);
       elbow.rotation.order = 'ZYX';
       shoulder.add(elbow);
 
       const wrist = new THREE.Bone();
-      wrist.position.set(0, -0.52, 0);
+      wrist.position.set(0, -0.33, 0);
       wrist.rotation.order = 'ZYX';
       elbow.add(wrist);
 
       const fingers: THREE.Group[] = [];
       const fingerOffsets = [-0.014, -0.004, 0.006, 0.017];
-      const fingerLengths = [0.128, 0.152, 0.136, 0.098];
+      const fingerLengths = [0.072, 0.086, 0.08, 0.058];
       for (let f = 0; f < 4; f++) {
         const fingerGroup = new THREE.Group();
         const isThumb = f === 3;
         fingerGroup.position.set(
           isThumb ? side * -0.022 : fingerOffsets[f] * side,
-          isThumb ? -0.044 : -0.092,
-          isThumb ? 0.009 : 0
+          isThumb ? -0.028 : -0.062,
+          isThumb ? 0.01 : 0
         );
-        fingerGroup.rotation.z = isThumb ? side * -0.5 : (f - 1) * side * 0.11;
+        fingerGroup.rotation.z = isThumb ? side * -0.52 : (f - 1) * side * 0.14;
 
         const seg1 = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.0056, fingerLengths[f] * 0.5, 3, 5),
+          new THREE.CapsuleGeometry(0.0092, fingerLengths[f] * 0.52, 4, 6),
           detailSkinMaterial
         );
-        seg1.position.set(0, -fingerLengths[f] * 0.26, 0);
-        seg1.rotation.x = 0.16;
+        seg1.position.set(0, -fingerLengths[f] * 0.25, 0);
+        seg1.rotation.x = 0.06;
         fingerGroup.add(seg1);
 
         const seg2 = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.004, fingerLengths[f] * 0.42, 3, 5),
+          new THREE.CapsuleGeometry(0.0068, fingerLengths[f] * 0.44, 4, 6),
           detailSkinMaterial
         );
-        seg2.position.set(0, -fingerLengths[f] * 0.72, 0.012);
-        seg2.rotation.x = 0.36;
+        seg2.position.set(0, -fingerLengths[f] * 0.68, 0.006);
+        seg2.rotation.x = 0.14;
         fingerGroup.add(seg2);
 
         wrist.add(fingerGroup);
@@ -1033,25 +1033,25 @@ export class GreenEntityModel {
       ankle.position.set(0, -0.54, 0);
       knee.add(ankle);
 
-      // Organic midfoot flowing smoothly from the skinned ankle into the 4 splayed toes
+      // Wide flat frog-like alien foot flowing into 4 chunky splayed toes (ref_zoom.png)
       const foot = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.023, 0.128, 4, 7),
+        new THREE.CapsuleGeometry(0.027, 0.135, 4, 7),
         detailSkinMaterial
       );
       foot.rotation.x = Math.PI / 2;
-      foot.scale.set(1.36, 1, 0.66);
-      foot.position.set(0, -0.012, 0.048);
+      foot.scale.set(1.62, 1.05, 0.6);
+      foot.position.set(0, -0.014, 0.052);
       ankle.add(foot);
 
-      const toeOffsets = [-0.028, -0.009, 0.009, 0.028];
-      const toeSpread = [-0.24, -0.08, 0.08, 0.24];
-      const toeLengths = [0.084, 0.098, 0.091, 0.074];
+      const toeOffsets = [-0.036, -0.012, 0.012, 0.036];
+      const toeSpread = [-0.3, -0.1, 0.1, 0.3];
+      const toeLengths = [0.088, 0.104, 0.096, 0.078];
       for (let tIdx = 0; tIdx < 4; tIdx++) {
         const toePivot = new THREE.Group();
-        toePivot.position.set(toeOffsets[tIdx] * side, -0.014, 0.11);
+        toePivot.position.set(toeOffsets[tIdx] * side, -0.016, 0.114);
         toePivot.rotation.y = toeSpread[tIdx] * side;
         const toeMesh = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.0095, toeLengths[tIdx], 3, 5),
+          new THREE.CapsuleGeometry(0.013, toeLengths[tIdx], 3, 5),
           detailSkinMaterial
         );
         toeMesh.rotation.x = Math.PI / 2;
@@ -1204,29 +1204,36 @@ export class GreenEntityModel {
     }
 
     this.rig.skinMaterial.color
-      .setHex(0xbef66a)
-      .lerp(new THREE.Color(0x88bc44), m);
+      .setHex(0xdefca8)
+      .lerp(new THREE.Color(0x7ab43c), m);
     this.detailSkinMaterial.color.copy(this.rig.skinMaterial.color);
     this.faceMaterial.color
-      .setHex(0xc4fa6e)
-      .lerp(new THREE.Color(0x8ec248), m);
+      .setHex(0xe4ffae)
+      .lerp(new THREE.Color(0x80ba40), m);
 
-    this.rig.skinMaterial.emissive.setHex(0x22440b).lerp(new THREE.Color(0x040702), m);
-    this.rig.skinMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.28, 0.12, m);
+    this.rig.skinMaterial.roughness = THREE.MathUtils.lerp(0.72, 0.44, m);
+    this.detailSkinMaterial.roughness = this.rig.skinMaterial.roughness;
+    this.faceMaterial.roughness = THREE.MathUtils.lerp(0.7, 0.42, m);
+    this.rig.skinMaterial.metalness = THREE.MathUtils.lerp(0.01, 0.04, m);
+    this.detailSkinMaterial.metalness = this.rig.skinMaterial.metalness;
+    this.faceMaterial.metalness = this.rig.skinMaterial.metalness;
+
+    this.rig.skinMaterial.emissive.setHex(0x345e18).lerp(new THREE.Color(0x040702), m);
+    this.rig.skinMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.36, 0.12, m);
     this.detailSkinMaterial.emissive.copy(this.rig.skinMaterial.emissive);
     this.detailSkinMaterial.emissiveIntensity = this.rig.skinMaterial.emissiveIntensity;
     this.faceMaterial.emissive.copy(this.rig.skinMaterial.emissive);
     this.faceMaterial.emissiveIntensity = this.rig.skinMaterial.emissiveIntensity;
 
     this.darkSocketMat.color
-      .setHex(0x3a641c)
+      .setHex(0x4c7c28)
       .lerp(new THREE.Color(0x070404), m);
     this.darkSocketMat.opacity = m * this.currentOpacity;
 
     if (this.quality !== 'low') {
-      this.rig.skinMaterial.bumpScale = 0.008 + m * 0.036;
+      this.rig.skinMaterial.bumpScale = 0.002 + m * 0.038;
       this.detailSkinMaterial.bumpScale = this.rig.skinMaterial.bumpScale;
-      this.faceMaterial.bumpScale = 0.009 + m * 0.04;
+      this.faceMaterial.bumpScale = 0.002 + m * 0.042;
     }
 
     this.setJawOpen(this.lastJawAmount);
@@ -1324,17 +1331,21 @@ export class GreenEntityModel {
     const m = this.horrorMorph;
     const openFactor = Math.max(0, (clamped - 0.15) / 0.85);
 
-    this.rig.jawPivot.rotation.x = clamped * (0.76 + m * 0.42);
-    this.rig.jawPivot.position.y = 0.032;
+    this.rig.jawPivot.rotation.x = clamped * (0.68 + m * 0.46);
+    this.rig.jawPivot.position.y = THREE.MathUtils.lerp(
+      0.046 - clamped * 0.012,
+      0.032,
+      m
+    );
     this.rig.jawPivot.scale.set(
       1 + m * openFactor * 0.36,
       1 + m * openFactor * 0.55,
       1 + m * openFactor * 0.26
     );
     this.innerMouthBackdrop.scale.set(
-      0.86 + m * openFactor * 0.36,
-      0.72 + m * openFactor * 0.62,
-      0.56 + m * openFactor * 0.26
+      0.74 + clamped * 0.14 + m * openFactor * 0.36,
+      0.34 + clamped * 0.42 + m * openFactor * 0.62,
+      0.52 + m * openFactor * 0.26
     );
 
     this.rig.browPivot.position.y = 0.16 - clamped * 0.012 - m * 0.008;

@@ -105,7 +105,7 @@ export class EntityShowcase {
     // Instantiate The Green Entity
     this.entityModel = new GreenEntityModel(quality);
     this.animator = new GreenEntityAnimator(this.entityModel);
-    this.animator.setDanceRange(1.15);
+    this.animator.setDanceRange(0);
     this.scene.add(this.entityModel.rig.root);
 
     this.buildUI(uiRoot, onExit);

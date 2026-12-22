@@ -149,13 +149,13 @@ export class IntroSequence {
       this.scene.add(fix);
     }
 
-    this.scene.add(new THREE.AmbientLight(0x2a2917, 0.65));
+    this.scene.add(new THREE.AmbientLight(0x3a3b24, 0.88));
 
     this.nearLight = new THREE.PointLight(0xd9d29c, 2.4, 15, 1.45);
     this.nearLight.position.set(0, 3.05, -4.5);
     this.scene.add(this.nearLight);
 
-    this.farLight = new THREE.PointLight(0xdce4ad, 5.2, 16, 1.3);
+    this.farLight = new THREE.PointLight(0xeef5ca, 6.8, 18, 1.2);
     this.farLight.position.set(0, 3.05, -11.4);
     this.scene.add(this.farLight);
 
@@ -174,7 +174,7 @@ export class IntroSequence {
     this.animator = new GreenEntityAnimator(this.entityModel);
     this.animator.setState('DANCE');
     this.animator.setDanceTempo(1.0);
-    this.animator.setDanceRange(1.25);
+    this.animator.setDanceRange(0);
 
     const makeCreepyWord = (word: string, extraClass = '') => {
       const chars = word
