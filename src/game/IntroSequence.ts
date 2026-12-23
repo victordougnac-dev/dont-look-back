@@ -536,16 +536,19 @@ export class IntroSequence {
       } else if (t < 2.0) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
+        this.audio.updateIntroDanceTrack(this.gifElapsed, gifTempo, fadeIn);
       } else if (t < 4.8) {
         // 0.8 -> 4.8s = first 4.0s (halfway through the 7.99s GIF) at normal speed
         gifTempo = 1.0;
         this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
+        this.audio.updateIntroDanceTrack(this.gifElapsed, gifTempo, 1.0);
       } else {
         // From halfway (~frame 60), smoothly tone down to 0.22x over 4.4s and cut to black around ~frame 100
         const slowP = THREE.MathUtils.clamp((t - 4.8) / 4.4, 0, 1);
         const easeSlow = 0.5 - 0.5 * Math.cos(Math.PI * slowP);
         gifTempo = THREE.MathUtils.lerp(1.0, 0.22, easeSlow);
         this.audio.updateIntroAudio('dance', dt, distToCam, gifTempo);
+        this.audio.updateIntroDanceTrack(this.gifElapsed, gifTempo, 1.0);
       }
 
       if (gifTempo > 0) {
@@ -715,6 +718,7 @@ export class IntroSequence {
   }
 
   dispose(): void {
+    this.audio.stopIntroDanceTrack(false);
     window.removeEventListener('pointerdown', this.pointerHandler);
     window.removeEventListener('keydown', this.keyHandler);
     if (this.overlay.parentElement) {

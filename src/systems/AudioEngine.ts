@@ -1,4 +1,5 @@
 import { HorrorPacingState } from '../types';
+import introDanceUrl from '../assets/intro_dance.mp3';
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -11,6 +12,16 @@ export class AudioEngine {
   private tensionGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private screamCurve: Float32Array<ArrayBuffer> | null = null;
+
+  private introTrackBuffer: AudioBuffer | null = null;
+  private introTrackLoading = false;
+  private introTrackSource: AudioBufferSourceNode | null = null;
+  private introTrackGain: GainNode | null = null;
+  private introTrackFilter: BiquadFilterNode | null = null;
+  private introTrackWanted = false;
+  private introTrackOffset = 0;
+  private introTrackTempo = 1.0;
+  private introTrackFade = 1.0;
 
   private started = false;
   private ambientClankTimer = 9;
@@ -25,6 +36,7 @@ export class AudioEngine {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
+      void this.ensureIntroTrackLoaded();
       return;
     }
 
@@ -72,6 +84,7 @@ export class AudioEngine {
 
     this.startAmbientLayer();
     this.started = true;
+    void this.ensureIntroTrackLoaded();
   }
 
   setVolumes(master: number, music: number, sfx: number): void {
@@ -726,6 +739,111 @@ export class AudioEngine {
     lOsc.stop(now + 0.22 / Math.max(0.25, tempo));
   }
 
+  private async ensureIntroTrackLoaded(): Promise<void> {
+    if (!this.ctx || this.introTrackBuffer || this.introTrackLoading) return;
+    this.introTrackLoading = true;
+    try {
+      const resp = await fetch(introDanceUrl);
+      const buf = await resp.arrayBuffer();
+      if (!this.ctx) return;
+      this.introTrackBuffer = await this.ctx.decodeAudioData(buf);
+      if (this.introTrackWanted && !this.introTrackSource) {
+        this.updateIntroDanceTrack(
+          this.introTrackOffset,
+          this.introTrackTempo,
+          this.introTrackFade
+        );
+      }
+    } catch {
+      // Fall back to procedural intro synth if audio decoding fails
+    } finally {
+      this.introTrackLoading = false;
+    }
+  }
+
+  updateIntroDanceTrack(offsetSec: number, tempo: number, fadeGain = 1.0): void {
+    const clampedTempo = Math.max(0.18, Math.min(1.0, tempo));
+    const clampedFade = Math.max(0, Math.min(1, fadeGain));
+    this.introTrackWanted = true;
+    this.introTrackOffset = offsetSec;
+    this.introTrackTempo = clampedTempo;
+    this.introTrackFade = clampedFade;
+
+    if (!this.ctx || !this.musicGain || this.muted) return;
+    if (!this.introTrackBuffer) {
+      void this.ensureIntroTrackLoaded();
+      return;
+    }
+
+    const now = this.ctx.currentTime;
+    const cutoff = 1100 + 14900 * Math.pow(clampedTempo, 1.15);
+    const targetGain = 0.72 * clampedFade;
+
+    if (!this.introTrackSource) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.introTrackBuffer;
+      src.loop = true;
+
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = 0.85;
+      filter.frequency.setValueAtTime(cutoff, now);
+
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(Math.max(0.0001, targetGain), now);
+
+      src.playbackRate.setValueAtTime(clampedTempo, now);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(this.musicGain);
+
+      const dur = Math.max(0.1, this.introTrackBuffer.duration);
+      const startAt = ((offsetSec % dur) + dur) % dur;
+      src.start(now, startAt);
+
+      this.introTrackSource = src;
+      this.introTrackFilter = filter;
+      this.introTrackGain = gain;
+    } else {
+      this.introTrackSource.playbackRate.setTargetAtTime(clampedTempo, now, 0.045);
+      if (this.introTrackFilter) {
+        this.introTrackFilter.frequency.setTargetAtTime(cutoff, now, 0.06);
+      }
+      if (this.introTrackGain) {
+        this.introTrackGain.gain.setTargetAtTime(Math.max(0.0001, targetGain), now, 0.05);
+      }
+    }
+  }
+
+  stopIntroDanceTrack(hard = false): void {
+    this.introTrackWanted = false;
+    const src = this.introTrackSource;
+    const gain = this.introTrackGain;
+    const filter = this.introTrackFilter;
+    this.introTrackSource = null;
+    this.introTrackGain = null;
+    this.introTrackFilter = null;
+
+    if (!src || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const stopDelay = hard ? 0.025 : 0.08;
+    try {
+      if (gain) {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + stopDelay);
+      }
+      src.stop(now + stopDelay + 0.01);
+      src.onended = () => {
+        src.disconnect();
+        filter?.disconnect();
+        gain?.disconnect();
+      };
+    } catch {
+      // Already stopped
+    }
+  }
+
   updateIntroAudio(
     phase: 'hum' | 'dance' | 'face_change' | 'title' | 'corridor_flash' | 'black',
     dt: number,
@@ -750,13 +868,23 @@ export class AudioEngine {
     } else if (phase === 'dance') {
       const clampedTempo = Math.max(0.14, Math.min(1.0, tempo));
       this.droneFilter.frequency.setTargetAtTime(140 + 130 * clampedTempo, now, 0.15);
-      this.droneGain.gain.setTargetAtTime(0.12 + (1 - clampedTempo) * 0.08, now, 0.15);
-      this.tensionGain.gain.setTargetAtTime(0.02 + (1 - clampedTempo) * 0.06, now, 0.15);
+      this.droneGain.gain.setTargetAtTime(
+        this.introTrackBuffer ? 0.045 : 0.12 + (1 - clampedTempo) * 0.08,
+        now,
+        0.15
+      );
+      this.tensionGain.gain.setTargetAtTime(
+        this.introTrackBuffer ? 0.015 + (1 - clampedTempo) * 0.04 : 0.02 + (1 - clampedTempo) * 0.06,
+        now,
+        0.15
+      );
       this.tensionOsc.frequency.setTargetAtTime(98 + 40 * clampedTempo, now, 0.2);
-      this.danceBeatTimer -= dt * clampedTempo;
-      if (this.danceBeatTimer <= 0) {
-        this.danceBeatTimer = 0.275; // ~109 BPM eighth-note bounce, stretches naturally when tempo drops!
-        this.playOriginalDanceNote(distance, clampedTempo);
+      if (!this.introTrackBuffer) {
+        this.danceBeatTimer -= dt * clampedTempo;
+        if (this.danceBeatTimer <= 0) {
+          this.danceBeatTimer = 0.275; // fallback procedural bounce if MP3 not loaded
+          this.playOriginalDanceNote(distance, clampedTempo);
+        }
       }
     } else if (phase === 'face_change') {
       // Uncanny low silence with creeping sub-pressure as head tilts & jaw widens
@@ -813,6 +941,7 @@ export class AudioEngine {
   }
 
   playIntroMusicCut(): void {
+    this.stopIntroDanceTrack(true);
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
@@ -1100,6 +1229,7 @@ export class AudioEngine {
   }
 
   dispose(): void {
+    this.stopIntroDanceTrack(true);
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
