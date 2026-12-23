@@ -503,9 +503,9 @@ export class IntroSequence {
     this.elapsed += dt;
     const t = this.elapsed;
 
-    // Unified smooth camera dolly (settles cleanly at t=9.6s and holds rock-steady through head turn)
-    if (t < 13.4) {
-      const u = THREE.MathUtils.clamp((t - 1.4) / 8.2, 0, 1);
+    // Unified smooth camera dolly (holds rock-steady into Part 2)
+    if (t < 11.2) {
+      const u = THREE.MathUtils.clamp((t - 0.8) / 8.4, 0, 1);
       const s = 0.5 - 0.5 * Math.cos(Math.PI * u);
       const camY = THREE.MathUtils.lerp(1.46, 1.52, s);
       const camZ = THREE.MathUtils.lerp(-0.8, -6.8, s);
@@ -520,9 +520,9 @@ export class IntroSequence {
       this.camera.lookAt(0, lookY, -12.4);
     }
 
-    // PART 1 (0.0 -> 11.4s): Black screen -> single-pass old-painting GIF dance -> slows down without ever restarting
-    if (t < 11.4) {
-      const fadeIn = THREE.MathUtils.clamp((t - 1.0) / 1.5, 0, 1);
+    // PART 1 (0.0 -> 9.2s): Black screen -> old-painting GIF dance -> slows down from halfway and cuts before dragging
+    if (t < 9.2) {
+      const fadeIn = THREE.MathUtils.clamp((t - 0.8) / 1.3, 0, 1);
       this.blackEl.style.opacity = String(1 - fadeIn);
       this.flashEl.style.opacity = '0';
       this.paintingStageEl.style.opacity = '1';
@@ -530,18 +530,21 @@ export class IntroSequence {
 
       let gifTempo = 1.0;
       const distToCam = Math.abs(-12.4 - this.camera.position.z);
-      if (t < 1.0) {
+      if (t < 0.8) {
         gifTempo = 0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
-      } else if (t < 2.2) {
+      } else if (t < 2.0) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
-      } else if (t < 6.1) {
+      } else if (t < 4.8) {
+        // 0.8 -> 4.8s = first 4.0s (halfway through the 7.99s GIF) at normal speed
         gifTempo = 1.0;
         this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
       } else {
-        const slowP = (t - 6.1) / 5.3;
-        gifTempo = THREE.MathUtils.lerp(1.0, 0.05, Math.pow(slowP, 0.95));
+        // From halfway (~frame 60), smoothly tone down to 0.22x over 4.4s and cut to black around ~frame 100
+        const slowP = THREE.MathUtils.clamp((t - 4.8) / 4.4, 0, 1);
+        const easeSlow = 0.5 - 0.5 * Math.cos(Math.PI * slowP);
+        gifTempo = THREE.MathUtils.lerp(1.0, 0.22, easeSlow);
         this.audio.updateIntroAudio('dance', dt, distToCam, gifTempo);
       }
 
@@ -561,19 +564,19 @@ export class IntroSequence {
         }
       }
 
-      const zoomP = THREE.MathUtils.clamp((t - 1.0) / 10.4, 0, 1);
+      const zoomP = THREE.MathUtils.clamp((t - 0.8) / 8.4, 0, 1);
       const scale = THREE.MathUtils.lerp(1.0, 1.08, zoomP);
-      const slowDark = t > 6.1 ? THREE.MathUtils.clamp((t - 6.1) / 5.3, 0, 1) : 0;
-      const sepiaAmt = THREE.MathUtils.lerp(0.36, 0.58, slowDark);
-      const bright = THREE.MathUtils.lerp(0.88, 0.56, slowDark);
+      const slowDark = t > 4.8 ? THREE.MathUtils.clamp((t - 4.8) / 4.4, 0, 1) : 0;
+      const sepiaAmt = THREE.MathUtils.lerp(0.36, 0.56, slowDark);
+      const bright = THREE.MathUtils.lerp(0.88, 0.58, slowDark);
       const contrast = THREE.MathUtils.lerp(1.12, 1.22, slowDark);
-      const sat = THREE.MathUtils.lerp(0.82, 0.62, slowDark);
+      const sat = THREE.MathUtils.lerp(0.82, 0.64, slowDark);
       this.gifCanvas.style.transform = `scale(${scale.toFixed(4)})`;
       this.gifCanvas.style.filter = `sepia(${sepiaAmt.toFixed(3)}) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${sat.toFixed(3)})`;
     }
-    // PART 2 (11.4 -> 16.4s): Screen goes completely black after GIF -> haunted-house "WHAT HAPPENED TO HIM?" text
-    else if (t < 16.4) {
-      const p = t - 11.4;
+    // PART 2 (9.2 -> 14.2s): Screen goes completely black after GIF -> haunted-house "WHAT HAPPENED TO HIM?" text
+    else if (t < 14.2) {
+      const p = t - 9.2;
 
       if (!this.triggeredFlashBlackout) {
         this.triggeredFlashBlackout = true;
@@ -605,9 +608,9 @@ export class IntroSequence {
         this.audio.updateIntroAudio('title', dt, 10);
       }
     }
-    // PART 3 (16.4 -> 19.84s): Continues as usual — 1.0s distant corridor stare -> 0.44s charge -> 2.0s hard blackout
-    else if (t < 19.84) {
-      const p4 = t - 16.4;
+    // PART 3 (14.2 -> 17.64s): Continues as usual — 1.0s distant corridor stare -> 0.44s charge -> 2.0s hard blackout
+    else if (t < 17.64) {
+      const p4 = t - 14.2;
 
       if (p4 < 1.0) {
         // 1.0s still corridor silhouette staring directly down the corridor
