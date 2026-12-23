@@ -191,7 +191,7 @@ export class IntroSequence {
           const dy = (((seed % 9) - 4) * 2.4).toFixed(1);
           const rot = (((seed % 11) - 5) * 1.75).toFixed(2);
           const sy = (0.86 + (seed % 6) * 0.08).toFixed(2);
-          const op = (0.88 + (seed % 3) * 0.04).toFixed(2);
+          const op = (0.96 + (seed % 2) * 0.04).toFixed(2);
           const hasDrip = seed % 2 === 0 || ch === '?' || ch === 'H' || ch === 'M' || ch === 'T';
           const dripH = 26 + (seed % 40);
           const dripLeft = 18 + (seed % 54);
@@ -219,8 +219,8 @@ export class IntroSequence {
       <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
         <defs>
           <filter id="dlb-horror-erode" x="-15%" y="-30%" width="130%" height="175%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.042 0.15" numOctaves="3" seed="17" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="4.8" xChannelSelector="R" yChannelSelector="G" />
+            <feTurbulence type="fractalNoise" baseFrequency="0.036 0.11" numOctaves="2" seed="17" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.9" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </defs>
       </svg>
@@ -588,12 +588,12 @@ export class IntroSequence {
         }
         const textT = (p - 1.2) / 3.8;
         const flick =
-          (textT > 0.22 && textT < 0.26) || (textT > 0.68 && textT < 0.72)
-            ? 0.24
-            : 0.96;
-        const fadeOut = textT > 0.8 ? (1 - textT) / 0.2 : 1;
+          (textT > 0.24 && textT < 0.27) || (textT > 0.68 && textT < 0.71)
+            ? 0.58
+            : 1.0;
+        const fadeOut = textT > 0.84 ? (1 - textT) / 0.16 : 1;
         this.titleEl.style.opacity = String(
-          Math.max(0, (textT < 0.14 ? textT / 0.14 : fadeOut) * flick)
+          Math.max(0, (textT < 0.08 ? textT / 0.08 : fadeOut) * flick)
         );
         this.audio.updateIntroAudio('title', dt, 10);
       }

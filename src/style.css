@@ -815,14 +815,14 @@ body {
 }
 
 .intro-title-creepy {
-  font-family: 'Chiller', 'Papyrus', 'Palatino Linotype', 'Book Antiqua', Georgia, fantasy, serif;
-  font-size: clamp(26px, 4.7vw, 58px);
+  font-family: 'Papyrus', 'Palatino Linotype', 'Book Antiqua', Georgia, fantasy, serif;
+  font-size: clamp(30px, 5.2vw, 66px);
   font-weight: 900;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.13em;
   gap: 0.36em;
-  color: #e43232;
+  color: #ff4840;
   text-shadow: none;
-  filter: url(#dlb-horror-erode) drop-shadow(0 0 16px rgba(225, 22, 22, 0.9)) drop-shadow(0 0 36px rgba(135, 8, 8, 0.78)) contrast(1.22);
+  filter: url(#dlb-horror-erode) drop-shadow(0 0 12px rgba(255, 72, 56, 0.75)) drop-shadow(0 0 32px rgba(210, 22, 22, 0.8));
 }
 
 .intro-title-creepy .t-ch {
@@ -831,10 +831,11 @@ body {
 
 .intro-title-creepy .t-glyph {
   display: inline-block;
-  background: linear-gradient(180deg, #f0e6d5 0%, #ea3a3a 38%, #bd1818 76%, #7d0a0a 100%);
+  background: linear-gradient(180deg, #fff5e6 0%, #ff6355 36%, #e62626 74%, #bf1212 100%);
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0.6px rgba(255, 215, 200, 0.25);
 }
 
 .intro-title-creepy .t-drip {
