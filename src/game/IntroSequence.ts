@@ -4,6 +4,8 @@ import { ProceduralTextures } from '../world/ProceduralTextures';
 import { GreenEntityModel } from '../entity/GreenEntityModel';
 import { GreenEntityAnimator } from '../entity/GreenEntityAnimator';
 import { AudioEngine } from '../systems/AudioEngine';
+import danceSheet0Url from '../assets/dance_sheet_0.webp';
+import danceSheet1Url from '../assets/dance_sheet_1.webp';
 
 export class IntroSequence {
   readonly scene: THREE.Scene;
@@ -11,6 +13,11 @@ export class IntroSequence {
   private entityModel: GreenEntityModel;
   private animator: GreenEntityAnimator;
   private overlay: HTMLDivElement;
+  private gifCanvas: HTMLCanvasElement;
+  private gifCtx: CanvasRenderingContext2D | null;
+  private gifSheets: HTMLImageElement[] = [];
+  private gifLastDrawnFrame = -1;
+  private gifElapsed = 0;
   private blackEl: HTMLDivElement;
   private flashEl: HTMLDivElement;
   private titleEl: HTMLDivElement;
@@ -217,6 +224,7 @@ export class IntroSequence {
           </filter>
         </defs>
       </svg>
+      <canvas id="intro-gif-canvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;opacity:1;pointer-events:none;transform-origin:center center;"></canvas>
       <div class="intro-black" id="intro-black"></div>
       <div class="intro-flash" id="intro-flash"></div>
       <div class="intro-vignette"></div>
@@ -229,6 +237,14 @@ export class IntroSequence {
       <div class="intro-briefing" id="intro-briefing"></div>
     `;
 
+    this.gifCanvas = this.overlay.querySelector('#intro-gif-canvas') as HTMLCanvasElement;
+    this.gifCtx = this.gifCanvas.getContext('2d');
+    for (const url of [danceSheet0Url, danceSheet1Url]) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = url;
+      this.gifSheets.push(img);
+    }
     this.blackEl = this.overlay.querySelector('#intro-black') as HTMLDivElement;
     this.flashEl = this.overlay.querySelector('#intro-flash') as HTMLDivElement;
     this.titleEl = this.overlay.querySelector('#intro-title') as HTMLDivElement;
@@ -495,46 +511,67 @@ export class IntroSequence {
       this.camera.lookAt(0, lookY, -12.4);
     }
 
-    // PART 1 (0.0 -> 10.2s): Black screen + quiet sound -> wide shot dance -> deliberate gradual slowdown
+    // PART 1 (0.0 -> 10.2s): Black screen + quiet sound -> upscaled GIPHY dance -> deliberate gradual slowdown
     if (t < 10.2) {
       const fadeIn = THREE.MathUtils.clamp((t - 1.3) / 1.7, 0, 1);
       this.blackEl.style.opacity = String(1 - fadeIn);
       this.flashEl.style.opacity = '0';
-      this.entityModel.rig.root.visible = true;
+      this.gifCanvas.style.opacity = '1';
+      this.entityModel.rig.root.visible = false;
 
-      this.entityModel.setHorrorMorph(0);
-      this.farLight.color.setHex(0xe8eec6);
-      this.farLight.intensity = 6.2;
-      this.farLight.position.set(0, 2.75, -10.8);
-
-      // Smoothly pre-angle body slightly during slowdown so there is zero snap at t=10.2s
-      const turnPrep = THREE.MathUtils.clamp((t - 8.2) / 2.0, 0, 1);
-      const turnEase = turnPrep * turnPrep * (3 - 2 * turnPrep);
-      this.entityModel.rig.root.rotation.y = THREE.MathUtils.lerp(0, -0.24, turnEase);
-
+      let gifTempo = 1.0;
       const distToCam = Math.abs(-12.4 - this.camera.position.z);
       if (t < 2.2) {
-        this.animator.setDanceTempo(1.0);
+        gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
       } else if (t < 6.8) {
-        this.animator.setDanceTempo(1.0);
+        gifTempo = 1.0;
         this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
       } else {
         const slowP = (t - 6.8) / 3.4;
-        const tempo = THREE.MathUtils.lerp(1.0, 0.14, Math.pow(slowP, 1.15));
-        this.animator.setDanceTempo(tempo);
-        this.audio.updateIntroAudio('dance', dt, distToCam, tempo);
+        gifTempo = THREE.MathUtils.lerp(1.0, 0.14, Math.pow(slowP, 1.15));
+        this.audio.updateIntroAudio('dance', dt, distToCam, gifTempo);
       }
+
+      this.gifElapsed += dt * gifTempo;
+      const frameIdx = Math.floor((this.gifElapsed / 3.64) * 52) % 52;
+      if (frameIdx !== this.gifLastDrawnFrame && this.gifCtx) {
+        const sheetIdx = frameIdx < 26 ? 0 : 1;
+        const sheet = this.gifSheets[sheetIdx];
+        if (sheet && sheet.complete && sheet.naturalWidth > 0) {
+          const localIdx = frameIdx % 26;
+          const sx = (localIdx % 4) * 960;
+          const sy = Math.floor(localIdx / 4) * 540;
+          this.gifCtx.drawImage(sheet, sx, sy, 960, 540, 0, 0, 960, 540);
+          this.gifLastDrawnFrame = frameIdx;
+        }
+      }
+
+      const zoomP = THREE.MathUtils.clamp((t - 1.3) / 8.9, 0, 1);
+      const scale = THREE.MathUtils.lerp(1.0, 1.1, zoomP);
+      const slowDark = t > 6.8 ? THREE.MathUtils.clamp((t - 6.8) / 3.4, 0, 1) : 0;
+      const bright = THREE.MathUtils.lerp(1.0, 0.72, slowDark);
+      const contrast = THREE.MathUtils.lerp(1.0, 1.14, slowDark);
+      this.gifCanvas.style.transform = `scale(${scale.toFixed(4)})`;
+      this.gifCanvas.style.filter = `brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)})`;
     }
     // PART 2 (10.2 -> 13.4s): Camera locked still; creature rotates face toward camera, mouth grows HUGE & turns terrifying
     else if (t < 13.4) {
       const p = (t - 10.2) / 3.2;
-      this.blackEl.style.opacity = '0';
+      const cutFade = Math.max(0, 1 - (t - 10.2) / 0.16);
+      this.blackEl.style.opacity = String(cutFade);
       this.flashEl.style.opacity = '0';
 
       if (!this.triggeredFaceChange) {
         this.triggeredFaceChange = true;
-        this.animator.setState('STARE', true);
+        this.gifCanvas.style.opacity = '0';
+        this.entityModel.rig.root.visible = true;
+        this.entityModel.rig.root.rotation.y = -0.24;
+        this.entityModel.setHorrorMorph(0.15);
+        this.farLight.color.setHex(0xe8eec6);
+        this.farLight.intensity = 6.2;
+        this.farLight.position.set(0, 2.75, -10.8);
+        this.animator.setState('STARE', false);
         this.audio.playIntroMusicCut();
       }
 
