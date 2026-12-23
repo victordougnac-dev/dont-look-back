@@ -6,6 +6,8 @@ import { GreenEntityAnimator } from '../entity/GreenEntityAnimator';
 import { AudioEngine } from '../systems/AudioEngine';
 import danceSheet0Url from '../assets/dance_sheet_0.webp';
 import danceSheet1Url from '../assets/dance_sheet_1.webp';
+import danceSheet2Url from '../assets/dance_sheet_2.webp';
+import danceSheet3Url from '../assets/dance_sheet_3.webp';
 
 export class IntroSequence {
   readonly scene: THREE.Scene;
@@ -226,7 +228,7 @@ export class IntroSequence {
       </svg>
       <div class="intro-painting-stage" id="intro-painting-stage">
         <div class="intro-painting-box">
-          <canvas id="intro-gif-canvas" class="intro-painting-canvas" width="960" height="540"></canvas>
+          <canvas id="intro-gif-canvas" class="intro-painting-canvas" width="864" height="486"></canvas>
           <div class="intro-painting-grain"></div>
           <div class="intro-painting-vignette"></div>
         </div>
@@ -246,7 +248,7 @@ export class IntroSequence {
     this.paintingStageEl = this.overlay.querySelector('#intro-painting-stage') as HTMLDivElement;
     this.gifCanvas = this.overlay.querySelector('#intro-gif-canvas') as HTMLCanvasElement;
     this.gifCtx = this.gifCanvas.getContext('2d');
-    for (const url of [danceSheet0Url, danceSheet1Url]) {
+    for (const url of [danceSheet0Url, danceSheet1Url, danceSheet2Url, danceSheet3Url]) {
       const img = new Image();
       img.decoding = 'async';
       img.src = url;
@@ -541,15 +543,15 @@ export class IntroSequence {
       }
 
       this.gifElapsed += dt * gifTempo;
-      const frameIdx = Math.floor((this.gifElapsed / 3.64) * 52) % 52;
+      const frameIdx = Math.floor((this.gifElapsed / 7.99) * 120) % 120;
       if (frameIdx !== this.gifLastDrawnFrame && this.gifCtx) {
-        const sheetIdx = frameIdx < 26 ? 0 : 1;
+        const sheetIdx = Math.floor(frameIdx / 30);
         const sheet = this.gifSheets[sheetIdx];
         if (sheet && sheet.complete && sheet.naturalWidth > 0) {
-          const localIdx = frameIdx % 26;
-          const sx = (localIdx % 4) * 960;
-          const sy = Math.floor(localIdx / 4) * 540;
-          this.gifCtx.drawImage(sheet, sx, sy, 960, 540, 0, 0, 960, 540);
+          const localIdx = frameIdx % 30;
+          const sx = (localIdx % 4) * 864;
+          const sy = Math.floor(localIdx / 4) * 486;
+          this.gifCtx.drawImage(sheet, sx, sy, 864, 486, 0, 0, 864, 486);
           this.gifLastDrawnFrame = frameIdx;
         }
       }
