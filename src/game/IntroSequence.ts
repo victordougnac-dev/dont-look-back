@@ -520,9 +520,9 @@ export class IntroSequence {
       this.camera.lookAt(0, lookY, -12.4);
     }
 
-    // PART 1 (0.0 -> 11.4s): Black screen -> old-painting GIF dance -> gets slower and slower
+    // PART 1 (0.0 -> 11.4s): Black screen -> single-pass old-painting GIF dance -> slows down without ever restarting
     if (t < 11.4) {
-      const fadeIn = THREE.MathUtils.clamp((t - 1.2) / 1.6, 0, 1);
+      const fadeIn = THREE.MathUtils.clamp((t - 1.0) / 1.5, 0, 1);
       this.blackEl.style.opacity = String(1 - fadeIn);
       this.flashEl.style.opacity = '0';
       this.paintingStageEl.style.opacity = '1';
@@ -530,20 +530,25 @@ export class IntroSequence {
 
       let gifTempo = 1.0;
       const distToCam = Math.abs(-12.4 - this.camera.position.z);
-      if (t < 2.2) {
+      if (t < 1.0) {
+        gifTempo = 0;
+        this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
+      } else if (t < 2.2) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
-      } else if (t < 5.8) {
+      } else if (t < 6.1) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
       } else {
-        const slowP = (t - 5.8) / 5.6;
-        gifTempo = THREE.MathUtils.lerp(1.0, 0.04, Math.pow(slowP, 0.85));
+        const slowP = (t - 6.1) / 5.3;
+        gifTempo = THREE.MathUtils.lerp(1.0, 0.05, Math.pow(slowP, 0.95));
         this.audio.updateIntroAudio('dance', dt, distToCam, gifTempo);
       }
 
-      this.gifElapsed += dt * gifTempo;
-      const frameIdx = Math.floor((this.gifElapsed / 7.99) * 120) % 120;
+      if (gifTempo > 0) {
+        this.gifElapsed = Math.min(7.989, this.gifElapsed + dt * gifTempo);
+      }
+      const frameIdx = Math.min(119, Math.floor((this.gifElapsed / 7.99) * 120));
       if (frameIdx !== this.gifLastDrawnFrame && this.gifCtx) {
         const sheetIdx = Math.floor(frameIdx / 30);
         const sheet = this.gifSheets[sheetIdx];
@@ -556,9 +561,9 @@ export class IntroSequence {
         }
       }
 
-      const zoomP = THREE.MathUtils.clamp((t - 1.2) / 10.2, 0, 1);
+      const zoomP = THREE.MathUtils.clamp((t - 1.0) / 10.4, 0, 1);
       const scale = THREE.MathUtils.lerp(1.0, 1.08, zoomP);
-      const slowDark = t > 5.8 ? THREE.MathUtils.clamp((t - 5.8) / 5.6, 0, 1) : 0;
+      const slowDark = t > 6.1 ? THREE.MathUtils.clamp((t - 6.1) / 5.3, 0, 1) : 0;
       const sepiaAmt = THREE.MathUtils.lerp(0.36, 0.58, slowDark);
       const bright = THREE.MathUtils.lerp(0.88, 0.56, slowDark);
       const contrast = THREE.MathUtils.lerp(1.12, 1.22, slowDark);
