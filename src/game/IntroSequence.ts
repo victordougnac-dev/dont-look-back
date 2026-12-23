@@ -13,6 +13,7 @@ export class IntroSequence {
   private entityModel: GreenEntityModel;
   private animator: GreenEntityAnimator;
   private overlay: HTMLDivElement;
+  private paintingStageEl: HTMLDivElement;
   private gifCanvas: HTMLCanvasElement;
   private gifCtx: CanvasRenderingContext2D | null;
   private gifSheets: HTMLImageElement[] = [];
@@ -31,7 +32,6 @@ export class IntroSequence {
   private corridorEndLight: THREE.PointLight;
   private elapsed = 0;
   private finished = false;
-  private triggeredFaceChange = false;
   private triggeredFlashBlackout = false;
   private triggeredEmptyReturn = false;
   private triggeredSecondApp = false;
@@ -188,16 +188,16 @@ export class IntroSequence {
         .split('')
         .map((ch, i) => {
           const seed = word.charCodeAt(i) * 17 + i * 11;
-          const dy = (((seed % 7) - 3) * 1.6).toFixed(1);
-          const rot = (((seed % 9) - 4) * 1.05).toFixed(2);
-          const sy = (0.92 + (seed % 5) * 0.055).toFixed(2);
-          const op = (0.9 + (seed % 3) * 0.03).toFixed(2);
-          const hasDrip = seed % 2 === 0 || ch === '?' || ch === 'H' || ch === 'M';
-          const dripH = 22 + (seed % 34);
+          const dy = (((seed % 9) - 4) * 2.4).toFixed(1);
+          const rot = (((seed % 11) - 5) * 1.75).toFixed(2);
+          const sy = (0.86 + (seed % 6) * 0.08).toFixed(2);
+          const op = (0.88 + (seed % 3) * 0.04).toFixed(2);
+          const hasDrip = seed % 2 === 0 || ch === '?' || ch === 'H' || ch === 'M' || ch === 'T';
+          const dripH = 26 + (seed % 40);
           const dripLeft = 18 + (seed % 54);
           const dripDelay = ((seed % 11) * 0.14).toFixed(2);
-          const hasSecondDrip = seed % 5 === 0 || ch === '?';
-          const drip2H = 14 + ((seed * 3) % 24);
+          const hasSecondDrip = seed % 4 === 0 || ch === '?';
+          const drip2H = 16 + ((seed * 3) % 28);
           const drip2Left = 62 - (seed % 32);
           const dripHtml = hasDrip
             ? `<span class="t-drip" style="left:${dripLeft}%;--drip-h:${dripH}px;--drip-delay:${dripDelay}s"></span>` +
@@ -212,19 +212,25 @@ export class IntroSequence {
       return `<span class="t-word ${extraClass}">${chars}</span>`;
     };
 
-    // Overlay layers: black curtain, sharp light flash, distressed blood-dripping horror title
+    // Overlay layers: old-painting GIF stage, black curtain, sharp light flash, haunted-house title
     this.overlay = document.createElement('div');
     this.overlay.className = 'intro-overlay';
     this.overlay.innerHTML = `
       <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
         <defs>
-          <filter id="dlb-horror-erode" x="-12%" y="-25%" width="124%" height="160%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.055 0.12" numOctaves="2" seed="13" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="3.1" xChannelSelector="R" yChannelSelector="G" />
+          <filter id="dlb-horror-erode" x="-15%" y="-30%" width="130%" height="175%">
+            <feTurbulence type="fractalNoise" baseFrequency="0.042 0.15" numOctaves="3" seed="17" result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale="4.8" xChannelSelector="R" yChannelSelector="G" />
           </filter>
         </defs>
       </svg>
-      <canvas id="intro-gif-canvas" width="960" height="540" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000;opacity:1;pointer-events:none;transform-origin:center center;"></canvas>
+      <div class="intro-painting-stage" id="intro-painting-stage">
+        <div class="intro-painting-box">
+          <canvas id="intro-gif-canvas" class="intro-painting-canvas" width="960" height="540"></canvas>
+          <div class="intro-painting-grain"></div>
+          <div class="intro-painting-vignette"></div>
+        </div>
+      </div>
       <div class="intro-black" id="intro-black"></div>
       <div class="intro-flash" id="intro-flash"></div>
       <div class="intro-vignette"></div>
@@ -237,6 +243,7 @@ export class IntroSequence {
       <div class="intro-briefing" id="intro-briefing"></div>
     `;
 
+    this.paintingStageEl = this.overlay.querySelector('#intro-painting-stage') as HTMLDivElement;
     this.gifCanvas = this.overlay.querySelector('#intro-gif-canvas') as HTMLCanvasElement;
     this.gifCtx = this.gifCanvas.getContext('2d');
     for (const url of [danceSheet0Url, danceSheet1Url]) {
@@ -511,12 +518,12 @@ export class IntroSequence {
       this.camera.lookAt(0, lookY, -12.4);
     }
 
-    // PART 1 (0.0 -> 10.2s): Black screen + quiet sound -> upscaled GIPHY dance -> deliberate gradual slowdown
-    if (t < 10.2) {
-      const fadeIn = THREE.MathUtils.clamp((t - 1.3) / 1.7, 0, 1);
+    // PART 1 (0.0 -> 11.4s): Black screen -> old-painting GIF dance -> gets slower and slower
+    if (t < 11.4) {
+      const fadeIn = THREE.MathUtils.clamp((t - 1.2) / 1.6, 0, 1);
       this.blackEl.style.opacity = String(1 - fadeIn);
       this.flashEl.style.opacity = '0';
-      this.gifCanvas.style.opacity = '1';
+      this.paintingStageEl.style.opacity = '1';
       this.entityModel.rig.root.visible = false;
 
       let gifTempo = 1.0;
@@ -524,12 +531,12 @@ export class IntroSequence {
       if (t < 2.2) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
-      } else if (t < 6.8) {
+      } else if (t < 5.8) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('dance', dt, distToCam, 1.0);
       } else {
-        const slowP = (t - 6.8) / 3.4;
-        gifTempo = THREE.MathUtils.lerp(1.0, 0.14, Math.pow(slowP, 1.15));
+        const slowP = (t - 5.8) / 5.6;
+        gifTempo = THREE.MathUtils.lerp(1.0, 0.04, Math.pow(slowP, 0.85));
         this.audio.updateIntroAudio('dance', dt, distToCam, gifTempo);
       }
 
@@ -547,102 +554,53 @@ export class IntroSequence {
         }
       }
 
-      const zoomP = THREE.MathUtils.clamp((t - 1.3) / 8.9, 0, 1);
-      const scale = THREE.MathUtils.lerp(1.0, 1.1, zoomP);
-      const slowDark = t > 6.8 ? THREE.MathUtils.clamp((t - 6.8) / 3.4, 0, 1) : 0;
-      const bright = THREE.MathUtils.lerp(1.0, 0.72, slowDark);
-      const contrast = THREE.MathUtils.lerp(1.0, 1.14, slowDark);
+      const zoomP = THREE.MathUtils.clamp((t - 1.2) / 10.2, 0, 1);
+      const scale = THREE.MathUtils.lerp(1.0, 1.08, zoomP);
+      const slowDark = t > 5.8 ? THREE.MathUtils.clamp((t - 5.8) / 5.6, 0, 1) : 0;
+      const sepiaAmt = THREE.MathUtils.lerp(0.36, 0.58, slowDark);
+      const bright = THREE.MathUtils.lerp(0.88, 0.56, slowDark);
+      const contrast = THREE.MathUtils.lerp(1.12, 1.22, slowDark);
+      const sat = THREE.MathUtils.lerp(0.82, 0.62, slowDark);
       this.gifCanvas.style.transform = `scale(${scale.toFixed(4)})`;
-      this.gifCanvas.style.filter = `brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)})`;
+      this.gifCanvas.style.filter = `sepia(${sepiaAmt.toFixed(3)}) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${sat.toFixed(3)})`;
     }
-    // PART 2 (10.2 -> 13.4s): Camera locked still; creature rotates face toward camera, mouth grows HUGE & turns terrifying
-    else if (t < 13.4) {
-      const p = (t - 10.2) / 3.2;
-      const cutFade = Math.max(0, 1 - (t - 10.2) / 0.16);
-      this.blackEl.style.opacity = String(cutFade);
-      this.flashEl.style.opacity = '0';
-
-      if (!this.triggeredFaceChange) {
-        this.triggeredFaceChange = true;
-        this.gifCanvas.style.opacity = '0';
-        this.entityModel.rig.root.visible = true;
-        this.entityModel.rig.root.rotation.y = -0.24;
-        this.entityModel.setHorrorMorph(0.15);
-        this.farLight.color.setHex(0xe8eec6);
-        this.farLight.intensity = 6.2;
-        this.farLight.position.set(0, 2.75, -10.8);
-        this.animator.setState('STARE', false);
-        this.audio.playIntroMusicCut();
-      }
-
-      const headTurnT = 1 - Math.pow(1 - Math.min(1, p / 0.48), 2.2);
-      this.animator.setStareTargetAngle(0.24 * headTurnT, 0);
-
-      // Smoothly transform into terrifying horror version as the face rotates toward the viewer
-      const morphT = Math.min(1, Math.max(0, (p - 0.08) / 0.62));
-      const morphEase = morphT * morphT * (3 - 2 * morphT);
-      this.entityModel.setHorrorMorph(morphEase);
-
-      this.farLight.color.setHex(0xe8eec6).lerp(new THREE.Color(0x9fb88a), morphEase);
-      this.farLight.intensity = THREE.MathUtils.lerp(6.2, 4.7, morphEase);
-
-      // Coordinated unnatural head tilt & massive jaw/mouth expansion
-      const tiltT = Math.min(1, Math.max(0, (p - 0.12) / 0.55));
-      const tiltEase = tiltT * tiltT * (3 - 2 * tiltT);
-      this.animator.setCustomHeadTilt(THREE.MathUtils.lerp(0, -0.36, tiltEase));
-
-      const jawT = Math.min(1, Math.max(0, (p - 0.12) / 0.55));
-      const jawEase = jawT * jawT * (3 - 2 * jawT);
-      this.animator.setCustomJaw(THREE.MathUtils.lerp(0.24, 1.0, jawEase));
-
-      this.audio.updateIntroAudio(
-        'face_change',
-        dt,
-        Math.abs(-12.4 - this.camera.position.z)
-      );
-    }
-    // PART 3 (13.4 -> 17.6s): Sharp light flash -> blackout -> alien vanishes cleanly -> "WHAT HAPPENED TO HIM?"
-    else if (t < 17.6) {
-      const p = t - 13.4;
+    // PART 2 (11.4 -> 16.4s): Screen goes completely black after GIF -> haunted-house "WHAT HAPPENED TO HIM?" text
+    else if (t < 16.4) {
+      const p = t - 11.4;
 
       if (!this.triggeredFlashBlackout) {
         this.triggeredFlashBlackout = true;
-        this.audio.playIntroFlashBang();
+        this.paintingStageEl.style.opacity = '0';
+        this.entityModel.rig.root.visible = false;
+        this.audio.playIntroMusicCut();
+        this.audio.playBlackoutCut();
       }
 
-      if (p < 0.16) {
-        const flashAmt = 1 - p / 0.16;
-        this.flashEl.style.opacity = String(0.95 * flashAmt);
-        this.blackEl.style.opacity = String(Math.min(1, p / 0.12));
-      } else if (p < 0.95) {
-        this.flashEl.style.opacity = '0';
-        this.blackEl.style.opacity = '1';
-        this.entityModel.rig.root.visible = false;
+      this.flashEl.style.opacity = '0';
+      this.blackEl.style.opacity = '1';
+
+      if (p < 1.2) {
         this.audio.updateIntroAudio('black', dt, 10);
       } else {
         if (!this.triggeredEmptyReturn) {
           this.triggeredEmptyReturn = true;
-          this.entityModel.rig.root.visible = false;
           this.titleEl.classList.add('visible');
         }
-        const textT = (p - 0.95) / 3.25;
-        this.flashEl.style.opacity = '0';
-        this.blackEl.style.opacity = String(Math.min(0.78, 0.35 + textT * 0.35));
-        this.farLight.intensity = 3.2 + Math.sin(t * 23) * 0.4;
+        const textT = (p - 1.2) / 3.8;
         const flick =
-          (textT > 0.22 && textT < 0.27) || (textT > 0.68 && textT < 0.72)
-            ? 0.28
-            : 0.95;
+          (textT > 0.22 && textT < 0.26) || (textT > 0.68 && textT < 0.72)
+            ? 0.24
+            : 0.96;
         const fadeOut = textT > 0.8 ? (1 - textT) / 0.2 : 1;
         this.titleEl.style.opacity = String(
-          Math.max(0, (textT < 0.12 ? textT / 0.12 : fadeOut) * flick)
+          Math.max(0, (textT < 0.14 ? textT / 0.14 : fadeOut) * flick)
         );
         this.audio.updateIntroAudio('title', dt, 10);
       }
     }
-    // PART 4 (17.6 -> 21.04s): 1.0s distant corridor stare -> 0.44s ultra-fast charge -> hard blackout cut right before impact (2.0s)
-    else if (t < 21.04) {
-      const p4 = t - 17.6;
+    // PART 3 (16.4 -> 19.84s): Continues as usual — 1.0s distant corridor stare -> 0.44s charge -> 2.0s hard blackout
+    else if (t < 19.84) {
+      const p4 = t - 16.4;
 
       if (p4 < 1.0) {
         // 1.0s still corridor silhouette staring directly down the corridor
