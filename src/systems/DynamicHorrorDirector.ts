@@ -517,13 +517,13 @@ export class DynamicHorrorDirector {
     const recentScares = this.getRecentEncounterCount(90);
 
     // Brief breathing room after a lethal jumpscare / retry
-    if (sinceJumpscare < 15) {
+    if (sinceJumpscare < 23) {
       this.lastDecisionReason = 'Quiet decompression after recent jumpscare';
       return {
         type: null,
         intent: 'Observation',
         shouldEnforceQuietPeriod: true,
-        quietDurationSec: 9,
+        quietDurationSec: 12,
         reason: this.lastDecisionReason,
       };
     }
@@ -557,10 +557,10 @@ export class DynamicHorrorDirector {
     const longDrySpell = sinceSighting > 35;
     const chaseDrySpell = sinceChase > 32;
     const allowCornerAttacks =
-      sinceJumpscare >= 30 &&
+      sinceJumpscare >= 46 &&
       !ctx.stress.isNearObjective;
     const allowCorridorAttacks =
-      sinceJumpscare >= 30 &&
+      sinceJumpscare >= 46 &&
       !ctx.stress.isNearObjective;
 
     const scored: { type: ScareEventType; weight: number; intent: AnimationIntentCategory }[] = [];
@@ -678,6 +678,11 @@ export class DynamicHorrorDirector {
         w *= 0.45;
       }
 
+      // Dial down jumpscare encounters (lethal charges/ambushes & close jumpscare feints) to 65%
+      if (rule.isLethalAttack || type === 'SUDDEN_CLOSE' || type === 'CORNER_AMBUSH_FEINT') {
+        w *= 0.65;
+      }
+
       if (w > 0.1) {
         scored.push({ type, weight: w, intent: rule.intent });
       }
@@ -726,7 +731,7 @@ export class DynamicHorrorDirector {
     const sinceChase = this.getTimeSinceLastChase();
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const canFastRunAtPlayer =
-      sinceJumpscare >= 32 &&
+      sinceJumpscare >= 48 &&
       !stress.isNearObjective;
 
     const options: { outcome: DistantSightingOutcome; weight: number }[] = [
@@ -754,8 +759,8 @@ export class DynamicHorrorDirector {
         outcome: 'run_at_player',
         weight: canFastRunAtPlayer
           ? stress.level === 'Panicked' || stress.level === 'Nervous'
-            ? 34
-            : 24
+            ? 22
+            : 16
           : 0,
       },
     ];
@@ -772,25 +777,25 @@ export class DynamicHorrorDirector {
   chooseChaseStyle(stress: StressSnapshot, levelId: number): ChaseStyle {
     const r = Math.random();
     if (stress.level === 'Calm') {
-      return r < 0.25
+      return r < 0.16
         ? 'DIRECT_CHARGE'
-        : r < 0.55
+        : r < 0.50
         ? 'SILENT_PURSUIT'
-        : r < 0.8
+        : r < 0.78
         ? 'LONG_CORRIDOR_HUNT'
         : 'CORNER_AMBUSH';
     }
     if (levelId >= 3 && stress.level !== 'Alert') {
-      if (r < 0.38) return 'DIRECT_CHARGE';
-      if (r < 0.62) return 'LONG_CORRIDOR_HUNT';
-      if (r < 0.78) return 'CORNER_AMBUSH';
-      if (r < 0.9) return 'SILENT_PURSUIT';
+      if (r < 0.25) return 'DIRECT_CHARGE';
+      if (r < 0.56) return 'LONG_CORRIDOR_HUNT';
+      if (r < 0.75) return 'CORNER_AMBUSH';
+      if (r < 0.89) return 'SILENT_PURSUIT';
       return 'FAKE_ESCAPE';
     }
-    if (r < 0.32) return 'DIRECT_CHARGE';
-    if (r < 0.58) return 'LONG_CORRIDOR_HUNT';
-    if (r < 0.76) return 'CORNER_AMBUSH';
-    if (r < 0.9) return 'SILENT_PURSUIT';
+    if (r < 0.21) return 'DIRECT_CHARGE';
+    if (r < 0.52) return 'LONG_CORRIDOR_HUNT';
+    if (r < 0.74) return 'CORNER_AMBUSH';
+    if (r < 0.89) return 'SILENT_PURSUIT';
     return 'FAKE_ESCAPE';
   }
 
@@ -805,12 +810,13 @@ export class DynamicHorrorDirector {
   ): boolean {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     if (chaseStyle === 'DIRECT_CHARGE') {
-      return sinceJumpscare < 28;
+      if (sinceJumpscare < 44) return true;
+      return Math.random() < 0.35;
     }
     if (levelId <= 1) return true;
-    if (sinceJumpscare < 150) return true;
-    if (this.memory.metrics.lethalJumpscares >= 3) {
-      return Math.random() < 0.8;
+    if (sinceJumpscare < 190) return true;
+    if (this.memory.metrics.lethalJumpscares >= 2) {
+      return Math.random() < 0.85;
     }
     return false;
   }
@@ -824,21 +830,27 @@ export class DynamicHorrorDirector {
   ): 'vanish' | 'corner' | 'charge' | 'chase' {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
     const canAttack =
-      sinceJumpscare >= 32 &&
+      sinceJumpscare >= 48 &&
       !stress.isNearObjective;
 
     const r = Math.random();
     if (!canAttack) {
       return r < 0.48 ? 'chase' : r < 0.85 ? 'corner' : 'vanish';
     }
-    return r < 0.44 ? 'charge' : r < 0.74 ? 'chase' : r < 0.92 ? 'corner' : 'vanish';
+    return r < 0.28 ? 'charge' : r < 0.68 ? 'chase' : r < 0.88 ? 'corner' : 'vanish';
   }
 
   getCooldownFor(type: ScareEventType, stress: StressSnapshot): number {
-    const base = ENCOUNTER_RULES[type]?.cooldownSec ?? 32;
-    if (stress.level === 'Calm') return base * 1.1;
-    if (stress.level === 'Panicked') return base * 0.95;
-    return base;
+    const rule = ENCOUNTER_RULES[type];
+    const base = rule?.cooldownSec ?? 32;
+    const isJumpscare =
+      Boolean(rule?.isLethalAttack) ||
+      type === 'SUDDEN_CLOSE' ||
+      type === 'CORNER_AMBUSH_FEINT';
+    const scale = isJumpscare ? 1.5 : 1.0;
+    if (stress.level === 'Calm') return base * scale * 1.1;
+    if (stress.level === 'Panicked') return base * scale * 0.95;
+    return base * scale;
   }
 
   /**

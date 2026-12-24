@@ -32,7 +32,8 @@ export class IntroSequence {
   private briefingEl: HTMLDivElement;
   private skipEl: HTMLDivElement | null = null;
   private audioHintEl: HTMLDivElement | null = null;
-  private briefingStep: 0 | 1 | 2 = 0;
+  private briefingStep: 0 | 1 | 2 | 3 = 0;
+  private lastBriefingAdvanceMs = 0;
 
   private nearLight: THREE.PointLight;
   private farLight: THREE.PointLight;
@@ -267,7 +268,7 @@ export class IntroSequence {
       if (this.audioHintEl) {
         this.audioHintEl.style.opacity = '0';
       }
-      if (this.briefingStep < 2) {
+      if (this.briefingStep < 3) {
         if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
           e.preventDefault();
           this.advanceBriefing();
@@ -277,7 +278,7 @@ export class IntroSequence {
         }
         return;
       }
-      if (this.allowSkip && (e.code === 'Escape' || e.code === 'Space')) {
+      if (this.allowSkip && (e.code === 'Escape' || (e.code === 'Space' && this.elapsed > 0.9))) {
         e.preventDefault();
         this.finish(true);
       }
@@ -291,7 +292,7 @@ export class IntroSequence {
     if (this.briefingStep === 0) {
       this.briefingEl.innerHTML = `
         <div class="briefing-card">
-          <div class="briefing-step-badge">SURVIVAL BRIEFING • 1 / 2</div>
+          <div class="briefing-step-badge">SURVIVAL BRIEFING • 1 / 3</div>
           <h2 class="briefing-title">WHAT YOU NEED TO TURN ON</h2>
           <div class="briefing-visual">
             <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Power Junction Breaker Box">
@@ -310,13 +311,13 @@ export class IntroSequence {
                   <stop offset="100%" stop-color="#3c4347" />
                 </linearGradient>
               </defs>
-              <!-- Dark office corridor wall & floor -->
+              <!-- Dark corridor wall & floor -->
               <rect x="0" y="0" width="560" height="202" fill="url(#b-wall)" />
               <rect x="0" y="202" width="560" height="48" fill="#0c100c" />
               <line x1="0" y1="202" x2="560" y2="202" stroke="#36402f" stroke-width="2" />
               <ellipse cx="265" cy="122" rx="190" ry="118" fill="url(#b-beam)" />
 
-              <!-- Pedestal & Junction Box matching LevelBuilder.ts -->
+              <!-- Pedestal & Power Junction Box matching LevelBuilder.ts -->
               <rect x="249" y="152" width="22" height="58" rx="3" fill="#464d52" stroke="#22282b" stroke-width="2" />
               <rect x="239" y="204" width="42" height="8" rx="2" fill="#32383c" />
               <rect x="218" y="42" width="84" height="114" rx="5" fill="url(#b-steel)" stroke="#23282b" stroke-width="2.5" />
@@ -331,7 +332,7 @@ export class IntroSequence {
               <circle cx="260" cy="68" r="6.5" fill="#e6452e" stroke="#52140c" stroke-width="1.5" />
               <circle cx="258" cy="66" r="2" fill="#ffb8ac" />
 
-              <!-- Breaker Lever (red/orange handle) -->
+              <!-- Breaker Lever -->
               <rect x="252" y="88" width="16" height="34" rx="2" fill="#1e2326" />
               <rect x="254" y="96" width="12" height="26" rx="2.5" fill="#d94e34" stroke="#2a0f0a" stroke-width="1.5" />
               <rect x="250" y="114" width="20" height="7" rx="2" fill="#ff8c24" />
@@ -339,38 +340,38 @@ export class IntroSequence {
               <!-- Interaction callout arrow & [E] badge -->
               <path d="M322 110 C342 108, 344 82, 326 76" fill="none" stroke="#ff9c3b" stroke-width="2.5" stroke-dasharray="5 3" />
               <polygon points="322,74 331,71 329,81" fill="#ff9c3b" />
-              <rect x="336" y="84" width="168" height="58" rx="6" fill="rgba(16, 22, 16, 0.92)" stroke="#ff8c24" stroke-width="1.5" />
+              <rect x="336" y="84" width="174" height="58" rx="6" fill="rgba(16, 22, 16, 0.92)" stroke="#ff8c24" stroke-width="1.5" />
               <rect x="348" y="97" width="28" height="28" rx="4" fill="#ff8c24" />
               <text x="362" y="117" text-anchor="middle" fill="#140c04" font-family="monospace" font-size="16" font-weight="900">E</text>
-              <text x="386" y="108" fill="#ffe1bd" font-family="sans-serif" font-size="11.5" font-weight="700">POWER JUNCTION</text>
-              <text x="386" y="124" fill="#9fc490" font-family="sans-serif" font-size="10.5">Press [E] to switch ON</text>
+              <text x="386" y="108" fill="#ffe1bd" font-family="sans-serif" font-size="11.5" font-weight="700">POWER BREAKER</text>
+              <text x="386" y="124" fill="#9fc490" font-family="sans-serif" font-size="10.5">Press [E] to activate</text>
 
               <!-- Status transition pill -->
-              <rect x="52" y="86" width="142" height="44" rx="5" fill="rgba(14, 18, 14, 0.9)" stroke="rgba(140, 170, 130, 0.35)" stroke-width="1.2" />
-              <circle cx="72" cy="101" r="4.5" fill="#e6452e" />
-              <text x="84" y="105" fill="#e8b6ae" font-family="monospace" font-size="10.5" font-weight="700">RED = OFF</text>
-              <circle cx="72" cy="119" r="4.5" fill="#5ee68a" />
-              <text x="84" y="123" fill="#b7f4c9" font-family="monospace" font-size="10.5" font-weight="700">GREEN = ON</text>
+              <rect x="48" y="82" width="148" height="52" rx="5" fill="rgba(14, 18, 14, 0.9)" stroke="rgba(140, 170, 130, 0.35)" stroke-width="1.2" />
+              <circle cx="68" cy="100" r="4.5" fill="#e6452e" />
+              <text x="80" y="104" fill="#e8b6ae" font-family="monospace" font-size="10.5" font-weight="700">RED = OFF</text>
+              <circle cx="68" cy="120" r="4.5" fill="#5ee68a" />
+              <text x="80" y="124" fill="#b7f4c9" font-family="monospace" font-size="10.5" font-weight="700">GREEN = ON</text>
             </svg>
           </div>
           <p class="briefing-desc">
-            To escape each level, find these wall-mounted <strong>Power Junction</strong> boxes and press <strong>[E]</strong> to flip the switch <strong>ON</strong>.
+            To escape each level, find these pedestal-mounted <strong>Power Breakers</strong> and press <strong>[E]</strong> to switch them <strong>ON</strong>.
           </p>
           <p class="briefing-sub">
-            Turn on all Power Junctions in the sector to unlock the Exit Elevator.
+            When all breakers are ON, press [E] at the Exit Elevator to open its doors and step inside.
           </p>
           <div class="briefing-footer">
             <button class="briefing-space-btn" id="briefing-next-btn">PRESS [SPACE] TO CONTINUE →</button>
           </div>
         </div>
       `;
-    } else {
+    } else if (this.briefingStep === 1) {
       this.briefingEl.innerHTML = `
         <div class="briefing-card">
-          <div class="briefing-step-badge">SURVIVAL BRIEFING • 2 / 2</div>
+          <div class="briefing-step-badge">SURVIVAL BRIEFING • 2 / 3</div>
           <h2 class="briefing-title">THE ORANGE DOTS ON YOUR MAP</h2>
           <div class="briefing-visual">
-            <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NAV RADAR showing orange dots for Power Junctions">
+            <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="NAV RADAR showing orange dots for Power Breakers">
               <!-- Radar Panel Replica -->
               <rect x="34" y="14" width="212" height="222" rx="7" fill="#060a08" stroke="rgba(130, 165, 130, 0.45)" stroke-width="1.5" />
               <text x="48" y="33" fill="#9fb997" font-family="monospace" font-size="11" font-weight="700" letter-spacing="2">NAV RADAR</text>
@@ -386,6 +387,8 @@ export class IntroSequence {
               <path d="M64 60 H212 V88 H162 V146 H212 V174 H122 V190 H94 V146 H64 V118 H122 V88 H64 Z" fill="rgba(46, 62, 50, 0.62)" stroke="rgba(148, 178, 146, 0.4)" stroke-width="1.2" />
               <!-- Safe Room -->
               <rect x="66" y="120" width="24" height="24" fill="rgba(42, 112, 86, 0.6)" stroke="rgba(116, 218, 172, 0.85)" stroke-width="1.2" />
+              <!-- Locked Door -->
+              <rect x="148" y="156" width="8" height="8" fill="#e6a84c" />
               <!-- Exit Elevator -->
               <rect x="192" y="152" width="14" height="14" fill="#5ee68a" stroke="#d7ffe4" stroke-width="1.3" />
 
@@ -397,6 +400,8 @@ export class IntroSequence {
               <circle cx="190" cy="74" r="10" fill="none" stroke="#ff8c24" stroke-width="1.8" class="briefing-ping" />
               <circle cx="190" cy="74" r="6" fill="#ff8c24" />
               <circle cx="108" cy="172" r="6" fill="#ff8c24" />
+              <!-- Cyan Keycard dot -->
+              <circle cx="78" cy="74" r="4.5" fill="#64d8f2" />
               <!-- Edge orange dot showing faraway objective -->
               <circle cx="52" cy="84" r="4.5" fill="rgba(255, 140, 36, 0.92)" />
 
@@ -414,44 +419,138 @@ export class IntroSequence {
               <path d="M276 74 L204 74" stroke="#ff9c3b" stroke-width="2.5" stroke-dasharray="5 3" />
               <polygon points="199,74 209,69 209,79" fill="#ff9c3b" />
 
-              <rect x="276" y="40" width="252" height="72" rx="6" fill="rgba(28, 18, 10, 0.92)" stroke="#ff8c24" stroke-width="1.6" />
-              <circle cx="297" cy="66" r="7" fill="#ff8c24" />
-              <text x="313" y="69" fill="#ffbe78" font-family="sans-serif" font-size="13" font-weight="800">ORANGE DOTS = OBJECTIVES</text>
-              <text x="292" y="88" fill="#d9e0d3" font-family="sans-serif" font-size="11">These are the Power Junctions</text>
-              <text x="292" y="102" fill="#d9e0d3" font-family="sans-serif" font-size="11">you must walk to and turn ON.</text>
+              <rect x="276" y="32" width="256" height="76" rx="6" fill="rgba(28, 18, 10, 0.92)" stroke="#ff8c24" stroke-width="1.6" />
+              <circle cx="297" cy="58" r="7" fill="#ff8c24" />
+              <text x="313" y="61" fill="#ffbe78" font-family="sans-serif" font-size="13" font-weight="800">ORANGE DOTS = BREAKERS</text>
+              <text x="292" y="80" fill="#d9e0d3" font-family="sans-serif" font-size="11">Power Breakers you must turn ON.</text>
+              <text x="292" y="96" fill="#9fc4db" font-family="sans-serif" font-size="10.2">Cyan dot = Security Keycard for amber doors.</text>
 
               <!-- Extra radar key card -->
-              <rect x="276" y="128" width="252" height="84" rx="6" fill="rgba(12, 17, 13, 0.92)" stroke="rgba(130, 155, 125, 0.35)" stroke-width="1.2" />
-              <rect x="292" y="146" width="10" height="10" fill="#5ee68a" stroke="#d7ffe4" stroke-width="1" />
-              <text x="310" y="155" fill="#bdf4cc" font-family="sans-serif" font-size="11" font-weight="700">GREEN SQUARE = EXIT ELEVATOR</text>
-              <polygon points="297,172 292,184 297,181 302,184" fill="#ffffff" />
-              <text x="310" y="182" fill="#dfe6da" font-family="sans-serif" font-size="11">WHITE ARROW = YOUR POSITION</text>
-              <text x="292" y="201" fill="#e58c8c" font-family="sans-serif" font-size="9.4" font-weight="700">WARNING: Monster NEVER shows on radar.</text>
+              <rect x="276" y="120" width="256" height="98" rx="6" fill="rgba(12, 17, 13, 0.92)" stroke="rgba(130, 155, 125, 0.35)" stroke-width="1.2" />
+              <rect x="292" y="136" width="10" height="10" fill="#5ee68a" stroke="#d7ffe4" stroke-width="1" />
+              <text x="310" y="145" fill="#bdf4cc" font-family="sans-serif" font-size="10.8" font-weight="700">GREEN EXIT = WALK-IN ELEVATOR</text>
+              <polygon points="297,160 292,172 297,169 302,172" fill="#ffffff" />
+              <text x="310" y="170" fill="#dfe6da" font-family="sans-serif" font-size="10.5">WHITE ARROW = YOU • FLASHLIGHT ALWAYS ON</text>
+              <text x="292" y="188" fill="#a9c0a2" font-family="sans-serif" font-size="9.6">[R] Beam Range • [B] Spare Battery</text>
+              <text x="292" y="206" fill="#e58c8c" font-family="sans-serif" font-size="9.6" font-weight="700">WARNING: Monster NEVER shows on radar.</text>
             </svg>
           </div>
           <p class="briefing-desc">
-            Follow the <strong>ORANGE DOTS</strong> on your <strong>NAV RADAR</strong> map to locate every Power Junction you need to turn on.
+            Follow the <strong>ORANGE DOTS</strong> on your permanent <strong>NAV RADAR</strong> map to locate every Power Breaker. Your flashlight stays ON automatically.
           </p>
           <p class="briefing-sub">
-            Once all orange dots are cleared, head to the green EXIT square to escape.
+            Once all breakers are ON, go to the green EXIT square, press [E] to open the elevator doors, and walk inside.
           </p>
           <div class="briefing-footer">
-            <button class="briefing-space-btn" id="briefing-next-btn">PRESS [SPACE] TO START →</button>
+            <button class="briefing-space-btn" id="briefing-next-btn">PRESS [SPACE] TO CONTINUE →</button>
+          </div>
+        </div>
+      `;
+    } else {
+      this.briefingEl.innerHTML = `
+        <div class="briefing-card" style="border-color:rgba(116, 218, 172, 0.42);">
+          <div class="briefing-step-badge" style="color:#74daac; border-color:rgba(116,218,172,0.45); background:rgba(61,145,139,0.16);">SURVIVAL BRIEFING • 3 / 3</div>
+          <h2 class="briefing-title">SAFE ROOMS — YOUR SHELTER</h2>
+          <div class="briefing-visual">
+            <svg viewBox="0 0 560 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Safe Room sign, cool teal lighting, and SAFE radar marker">
+              <defs>
+                <radialGradient id="s-glow" cx="50%" cy="45%" r="58%">
+                  <stop offset="0%" stop-color="#a3dad5" stop-opacity="0.34" />
+                  <stop offset="65%" stop-color="#3d918b" stop-opacity="0.12" />
+                  <stop offset="100%" stop-color="#050807" stop-opacity="0" />
+                </radialGradient>
+                <linearGradient id="s-corridor" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#070907" />
+                  <stop offset="100%" stop-color="#13211e" />
+                </linearGradient>
+              </defs>
+
+              <!-- Left Panel: In-game Safe Zone doorway view -->
+              <rect x="16" y="16" width="262" height="218" rx="7" fill="url(#s-corridor)" stroke="rgba(116, 218, 172, 0.42)" stroke-width="1.4" />
+              <!-- Dark outer corridor half (left) -->
+              <rect x="17" y="17" width="96" height="172" fill="#060806" />
+              <!-- Lit Safe Room interior (right) -->
+              <rect x="113" y="24" width="164" height="165" fill="#132926" />
+              <ellipse cx="195" cy="108" rx="95" ry="90" fill="url(#s-glow)" />
+              <!-- Cool cyan ceiling tube -->
+              <rect x="162" y="30" width="66" height="7" rx="3" fill="#d9f2ef" />
+              <!-- Safe room floor patch (teal-slate) -->
+              <polygon points="113,189 277,189 277,233 96,233" fill="#214642" stroke="#3d918b" stroke-width="1.4" />
+              <rect x="17" y="189" width="96" height="44" fill="#0c0f0c" />
+
+              <!-- Glowing SAFE ZONE wall sign (#3d918b) matching LevelBuilder.ts -->
+              <rect x="148" y="48" width="94" height="26" rx="3" fill="#173835" stroke="#74daac" stroke-width="1.6" />
+              <text x="195" y="65" text-anchor="middle" fill="#dcfaf3" font-family="monospace" font-size="11.5" font-weight="800" letter-spacing="1.2">SAFE ZONE</text>
+
+              <!-- Threshold boundary line -->
+              <line x1="113" y1="24" x2="113" y2="233" stroke="#74daac" stroke-width="2" stroke-dasharray="5 4" />
+
+              <!-- Green Entity silhouette stopped outside in the dark -->
+              <circle cx="58" cy="116" r="13" fill="#2f6620" stroke="#183410" stroke-width="1.2" />
+              <circle cx="53" cy="114" r="2.6" fill="#050505" />
+              <circle cx="63" cy="114" r="2.6" fill="#050505" />
+              <path d="M51 122 Q58 127 65 122" fill="none" stroke="#080a08" stroke-width="2.2" />
+              <rect x="52" y="129" width="12" height="36" rx="4" fill="#2b5d1e" />
+              <line x1="52" y1="133" x2="42" y2="165" stroke="#2b5d1e" stroke-width="4" stroke-linecap="round" />
+              <line x1="64" y1="133" x2="74" y2="165" stroke="#2b5d1e" stroke-width="4" stroke-linecap="round" />
+              <line x1="55" y1="165" x2="53" y2="195" stroke="#2b5d1e" stroke-width="4.5" stroke-linecap="round" />
+              <line x1="61" y1="165" x2="64" y2="195" stroke="#2b5d1e" stroke-width="4.5" stroke-linecap="round" />
+              <!-- Blocked barrier icon on boundary -->
+              <circle cx="96" cy="138" r="11" fill="rgba(165, 45, 45, 0.28)" stroke="#e56d6d" stroke-width="1.8" />
+              <line x1="89" y1="131" x2="103" y2="145" stroke="#e56d6d" stroke-width="2" />
+              <text x="64" y="216" text-anchor="middle" fill="#db8b8b" font-family="monospace" font-size="8.8" font-weight="700">CHASES STOP HERE</text>
+
+              <!-- Right Panel: Radar SAFE indicator + Survival rules -->
+              <rect x="294" y="16" width="250" height="94" rx="6" fill="rgba(12, 26, 22, 0.94)" stroke="#74daac" stroke-width="1.5" />
+              <!-- Mini Radar square showing SAFE room -->
+              <rect x="308" y="30" width="66" height="66" rx="4" fill="#040706" stroke="rgba(125, 165, 125, 0.3)" stroke-width="1" />
+              <rect x="316" y="40" width="20" height="44" fill="rgba(46, 62, 50, 0.62)" />
+              <rect x="336" y="44" width="28" height="28" fill="rgba(42, 112, 86, 0.65)" stroke="#74daac" stroke-width="1.6" />
+              <text x="350" y="61" text-anchor="middle" fill="#dcfaf3" font-family="monospace" font-size="8" font-weight="800">SAFE</text>
+              <polygon points="332,58 322,53 324,58 322,63" fill="#ffffff" opacity="0.95" />
+
+              <text x="386" y="45" fill="#74daac" font-family="sans-serif" font-size="12" font-weight="800">TEAL SAFE ROOMS</text>
+              <text x="386" y="63" fill="#d9e8e2" font-family="sans-serif" font-size="10.4">Marked SAFE on radar</text>
+              <text x="386" y="79" fill="#d9e8e2" font-family="sans-serif" font-size="10.4">with teal floors &amp; signs.</text>
+              <text x="386" y="95" fill="#9cd8cb" font-family="sans-serif" font-size="10">Look for steady cyan light.</text>
+
+              <rect x="294" y="122" width="250" height="112" rx="6" fill="rgba(10, 15, 13, 0.94)" stroke="rgba(116, 218, 172, 0.32)" stroke-width="1.2" />
+              <text x="310" y="144" fill="#b7f4df" font-family="sans-serif" font-size="11.2" font-weight="700">WHY SAFE ROOMS MATTER:</text>
+              <text x="310" y="164" fill="#d6ded9" font-family="sans-serif" font-size="10.5">• Stops active chases when you enter</text>
+              <text x="310" y="182" fill="#d6ded9" font-family="sans-serif" font-size="10.5">• Recover stamina &amp; check NAV RADAR</text>
+              <text x="310" y="200" fill="#d6ded9" font-family="sans-serif" font-size="10.5">• One life per attempt — only lethal</text>
+              <text x="318" y="215" fill="#e6a6a6" font-family="sans-serif" font-size="10.2">jumpscare attacks end your run</text>
+            </svg>
+          </div>
+          <p class="briefing-desc">
+            Watch for cool-lit rooms with glowing <strong>SAFE ZONE</strong> signs and teal <strong>SAFE</strong> squares on your radar. Active chases stop once you step inside.
+          </p>
+          <p class="briefing-sub">
+            Use Safe Rooms to recover stamina and plan your route — you have only ONE LIFE per attempt.
+          </p>
+          <div class="briefing-footer">
+            <button class="briefing-space-btn" id="briefing-next-btn" style="border-color:rgba(116,218,172,0.7); background:rgba(61,145,139,0.24); color:#d8fff2;">PRESS [SPACE] TO START →</button>
           </div>
         </div>
       `;
     }
 
-    this.briefingEl
-      .querySelector('#briefing-next-btn')
-      ?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.audio.initOnUserGesture();
-        this.advanceBriefing();
-      });
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const btn = this.briefingEl.querySelector('#briefing-next-btn') as HTMLButtonElement | null;
+    btn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      btn.blur();
+      this.audio.initOnUserGesture();
+      this.advanceBriefing();
+    });
   }
 
   private advanceBriefing(): void {
+    const now = performance.now();
+    if (now - this.lastBriefingAdvanceMs < 220) return;
+    this.lastBriefingAdvanceMs = now;
+
     if (this.briefingStep === 0) {
       this.briefingStep = 1;
       this.renderBriefingSlide();
@@ -459,6 +558,11 @@ export class IntroSequence {
     }
     if (this.briefingStep === 1) {
       this.briefingStep = 2;
+      this.renderBriefingSlide();
+      return;
+    }
+    if (this.briefingStep === 2) {
+      this.briefingStep = 3;
       this.briefingEl.classList.add('hidden');
       if (this.skipEl) {
         this.skipEl.style.display = 'block';
@@ -472,7 +576,7 @@ export class IntroSequence {
   }
 
   update(dt: number): void {
-    if (this.finished || this.briefingStep < 2) return;
+    if (this.finished || this.briefingStep < 3) return;
     this.elapsed += dt;
     const t = this.elapsed;
 

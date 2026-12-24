@@ -108,9 +108,6 @@ export class GameEngine {
   private exitDoorProgress = 0;
   private arrivalDoorProgress = 1;
   private elevatorTimer = 0;
-  private elevatorStartYaw = 0;
-  private elevatorStartX = 0;
-  private elevatorStartZ = 0;
   private elevatorAmbushStartX = 0;
   private elevatorAmbushShrieked = false;
   private elevatorDoorsSlammed = false;
@@ -806,7 +803,7 @@ export class GameEngine {
       this.mode = 'elevator';
       this.elevatorPhase = 'arriving';
       this.elevatorTimer = 0;
-      this.player.setEnabled(false);
+      this.player.setEnabled(true);
       this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
       this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
       const curtain = document.createElement('div');
@@ -1639,11 +1636,8 @@ export class GameEngine {
     this.exitDoorProgress = 1;
     this.currentLevel.setExitDoorOpen(1);
     this.currentLevel.setExitLockedInside(true);
-    this.player.setEnabled(false);
-
-    this.elevatorStartX = this.player.position.x;
-    this.elevatorStartZ = this.player.position.z;
-    this.elevatorStartYaw = this.player.yaw;
+    // Keep full movement & free camera look unlocked inside the elevator cab
+    this.player.setEnabled(true);
 
     const cabCenterZ = this.currentLevel.exitPosition.z;
     const origin = new THREE.Vector3(this.currentLevel.exitDoorX - 0.6, 1.4, cabCenterZ);
@@ -1687,7 +1681,7 @@ export class GameEngine {
     if (this.lastSnapshot && this.flashlight) {
       this.hud.update(this.lastSnapshot, this.pacing, this.flashlight.getRangeLabel(), null);
     }
-    this.hud.showSubtitle('Get inside!', 1000);
+    this.hud.showSubtitle('Door closing...', 1100);
   }
 
   private updateElevatorSequence(dt: number): void {
@@ -1696,30 +1690,43 @@ export class GameEngine {
     const t = this.elevatorTimer;
     const cabCenterZ = this.currentLevel.exitPosition.z;
 
+    if (this.flashlight) {
+      this.player.update(dt, this.camera, this.currentLevel);
+      this.flashlight.update(dt, this.camera);
+      const gridCell = this.currentLevel.worldToGrid(this.player.position);
+      const snapshot: PlayerSnapshot = {
+        position: this.player.position.clone(),
+        yaw: this.player.yaw,
+        forward: this.player.getForward(),
+        isMoving: this.player.isMoving,
+        isSprinting: this.player.isSprinting,
+        isCrouching: this.player.isCrouching,
+        noiseLevel: this.player.noiseLevel,
+        flashlightOn: this.flashlight.isOn,
+        flashlightRange: this.flashlight.rangeMode,
+        battery: this.flashlight.battery,
+        spareBatteries: this.flashlight.spareBatteries,
+        stamina: this.player.stamina,
+        health: this.player.health,
+        fusesCollected: this.fusesCollected,
+        fusesRequired: this.currentLevel.definition.requiredFuses,
+        hasKeycard: this.hasKeycard,
+        notesFound: this.notesFound,
+        inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz),
+        behaviorSignals: this.player.getBehaviorSignals(),
+      };
+      this.lastSnapshot = snapshot;
+      this.hud.update(snapshot, this.pacing, this.flashlight.getRangeLabel(), null);
+    }
+
     if (this.elevatorPhase === 'closing_ambush') {
-      const settleP = Math.min(1, t / 0.52);
-      const settleEase = 1 - Math.pow(1 - settleP, 3);
-      const targetX = Math.max(this.elevatorStartX, this.currentLevel.exitDoorX + 0.58);
-      this.player.position.x = THREE.MathUtils.lerp(this.elevatorStartX, targetX, settleEase);
-      this.player.position.z = THREE.MathUtils.lerp(this.elevatorStartZ, cabCenterZ, settleEase);
-
-      const targetYaw = Math.PI / 2;
-      const yawDiff = Math.atan2(
-        Math.sin(targetYaw - this.elevatorStartYaw),
-        Math.cos(targetYaw - this.elevatorStartYaw)
-      );
-      this.player.yaw = this.elevatorStartYaw + yawDiff * settleEase;
-      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
-
-      let shakeZ = 0;
-      let shakeX = -0.02 * settleEase;
       if (t >= 1.82 && t < 2.22) {
-        const amp = (1 - (t - 1.82) / 0.4) * 0.028;
-        shakeZ = Math.sin(t * 58) * amp;
-        shakeX += Math.cos(t * 49) * amp * 0.6;
+        const amp = (1 - (t - 1.82) / 0.4) * 0.024;
+        this.camera.rotation.z = Math.sin(t * 58) * amp;
+        this.camera.rotation.x += Math.cos(t * 49) * amp * 0.45;
+      } else {
+        this.camera.rotation.z = 0;
       }
-      this.camera.rotation.set(shakeX, this.player.yaw, shakeZ, 'YXZ');
-      this.flashlight?.update(dt, this.camera);
 
       // Start hydraulic door close shortly after entering
       if (t >= 0.22 && !this.elevatorDoorsSlammed) {
@@ -1753,7 +1760,7 @@ export class GameEngine {
           }
           const runP = Math.min(1, (t - 0.42) / 1.32);
           const accel = Math.pow(runP, 1.15);
-          const stopX = this.currentLevel.exitDoorX - 0.54;
+          const stopX = this.currentLevel.exitDoorX - 0.56;
           ai.position.x = THREE.MathUtils.lerp(this.elevatorAmbushStartX, stopX, accel);
           ai.position.z = cabCenterZ;
           ai.position.y = 0;
@@ -1780,6 +1787,7 @@ export class GameEngine {
       this.currentLevel.updateLights(dt, this.player.position, t > 0.3 && t < 1.85 ? 0.55 : 0);
 
       if (t >= 2.25) {
+        this.camera.rotation.z = 0;
         this.elevatorPhase = 'descending';
         this.elevatorTimer = 0;
         if (this.elevatorLight) {
@@ -1802,15 +1810,15 @@ export class GameEngine {
     if (this.elevatorPhase === 'descending') {
       const vibY = Math.sin(t * 42) * 0.008 + Math.sin(t * 19) * 0.004;
       const vibZ = Math.cos(t * 31) * 0.0025;
-      this.camera.position.set(this.player.position.x, 1.62 + vibY, this.player.position.z);
-      this.camera.rotation.set(-0.02, this.player.yaw, vibZ, 'YXZ');
-      this.flashlight?.update(dt, this.camera);
+      this.camera.position.y += vibY;
+      this.camera.rotation.z = vibZ;
       this.currentLevel.updateLights(dt, this.player.position, 0.15);
 
       if (t >= 1.65 && this.elevatorCurtain) {
         this.elevatorCurtain.style.opacity = '1';
       }
       if (t >= 2.38) {
+        this.camera.rotation.z = 0;
         this.audio.stopElevatorRideHum();
         const lvlId = this.currentLevel.definition.id;
         if (lvlId >= 1 && lvlId < LEVELS.length) {
@@ -1826,9 +1834,7 @@ export class GameEngine {
     }
 
     if (this.elevatorPhase === 'arriving') {
-      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
-      this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
-      this.flashlight?.update(dt, this.camera);
+      this.camera.rotation.z = 0;
       this.currentLevel.updateLights(dt, this.player.position, 0);
 
       if (this.elevatorCurtain && t >= 0.05) {

@@ -862,7 +862,7 @@ export function buildLevel(
   }
 
   // Walk-in Exit Elevator Cab + Double Sliding Steel Doors + Frame + Illuminated EXIT Sign
-  const exitDoorX = exitPosition.x - cellSize * 0.24;
+  const exitDoorX = exitPosition.x - cellSize * 0.46;
   propBuilder.buildDoorFrame(
     staticPropGroup,
     new THREE.Vector3(exitDoorX, 0, exitPosition.z),
@@ -874,7 +874,7 @@ export function buildLevel(
 
   if (definition.nextSectorLabel) {
     const destSign = new THREE.Mesh(
-      new THREE.BoxGeometry(0.98, 0.24, 0.04),
+      new THREE.BoxGeometry(1.12, 0.26, 0.04),
       new THREE.MeshStandardMaterial({
         map: ProceduralTextures.getSignTexture(
           definition.nextSectorLabel,
@@ -890,7 +890,7 @@ export function buildLevel(
   }
 
   // Arrival Elevator Frame at Spawn (S cell east threshold)
-  const arrivalDoorX = spawnPosition.x + cellSize * 0.44;
+  const arrivalDoorX = spawnPosition.x + cellSize * 0.46;
   propBuilder.buildDoorFrame(
     staticPropGroup,
     new THREE.Vector3(arrivalDoorX, 0, spawnPosition.z),
@@ -903,11 +903,11 @@ export function buildLevel(
   // Merge all static props, signs, housings & frames into 1 draw call per shared material
   mergeStaticGroupByMaterial(staticPropGroup, group, quality === 'high');
 
-  // Walk-in Exit Elevator Interior Cab (from exitDoorX east to back wall)
-  const cabBackX = exitPosition.x + cellSize * 0.46;
+  // Enlarged Walk-in Exit Elevator Interior Cab (~3.2m deep x ~2.88m wide inside E shaft)
+  const cabBackX = exitPosition.x + cellSize * 0.48;
   const cabDepth = cabBackX - exitDoorX;
   const cabCenterX = (exitDoorX + cabBackX) * 0.5;
-  const cabHalfW = 1.04;
+  const cabHalfW = 1.44;
   const cabSteelMat = new THREE.MeshStandardMaterial({
     color: 0x2a312c,
     roughness: 0.42,
@@ -919,97 +919,134 @@ export function buildLevel(
     metalness: 0.72,
   });
 
-  const cabFloor = new THREE.Mesh(
-    new THREE.BoxGeometry(cabDepth, 0.03, cabHalfW * 2),
-    cabSteelMat
-  );
-  cabFloor.position.set(cabCenterX, 0.015, exitPosition.z);
-  group.add(cabFloor);
-
-  const cabBackWall = new THREE.Mesh(
-    new THREE.BoxGeometry(0.08, 2.6, cabHalfW * 2),
-    cabSteelMat
-  );
-  cabBackWall.position.set(cabBackX - 0.04, 1.3, exitPosition.z);
-  group.add(cabBackWall);
-
-  for (const side of [-1, 1] as const) {
-    const sideWall = new THREE.Mesh(
-      new THREE.BoxGeometry(cabDepth, 2.6, 0.08),
+  const buildElevatorCabShell = (
+    centerX: number,
+    centerZ: number,
+    backX: number,
+    backDir: 1 | -1,
+    doorX: number,
+    panelX: number
+  ): void => {
+    const floor = new THREE.Mesh(
+      new THREE.BoxGeometry(cabDepth, 0.03, cabHalfW * 2),
       cabSteelMat
     );
-    sideWall.position.set(cabCenterX, 1.3, exitPosition.z + side * cabHalfW);
-    group.add(sideWall);
+    floor.position.set(centerX, 0.015, centerZ);
+    group.add(floor);
 
-    const rail = new THREE.Mesh(
-      new THREE.BoxGeometry(cabDepth * 0.8, 0.045, 0.05),
+    const backWall = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 2.7, cabHalfW * 2),
+      cabSteelMat
+    );
+    backWall.position.set(backX - backDir * 0.04, 1.35, centerZ);
+    group.add(backWall);
+
+    const jambWidth = Math.max(0.2, cellSize * 0.5 - cabHalfW + 0.48);
+    const headerH = Math.max(0.25, wallHeight - 2.5);
+    const header = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, headerH, cellSize * 0.98),
+      cabSteelMat
+    );
+    header.position.set(doorX, 2.5 + headerH * 0.5, centerZ);
+    group.add(header);
+
+    for (const side of [-1, 1] as const) {
+      const sideWall = new THREE.Mesh(
+        new THREE.BoxGeometry(cabDepth, 2.7, 0.08),
+        cabSteelMat
+      );
+      sideWall.position.set(centerX, 1.35, centerZ + side * cabHalfW);
+      group.add(sideWall);
+
+      const jamb = new THREE.Mesh(
+        new THREE.BoxGeometry(0.18, wallHeight, jambWidth),
+        cabSteelMat
+      );
+      jamb.position.set(doorX, wallHeight * 0.5, centerZ + side * (cellSize * 0.5 - jambWidth * 0.5 + 0.02));
+      group.add(jamb);
+
+      const rail = new THREE.Mesh(
+        new THREE.BoxGeometry(cabDepth * 0.84, 0.045, 0.05),
+        cabTrimMat
+      );
+      rail.position.set(centerX, 1.0, centerZ + side * (cabHalfW - 0.08));
+      group.add(rail);
+    }
+
+    const backRail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.045, cabHalfW * 1.72),
       cabTrimMat
     );
-    rail.position.set(cabCenterX, 1.0, exitPosition.z + side * (cabHalfW - 0.08));
-    group.add(rail);
-  }
+    backRail.position.set(backX - backDir * 0.12, 1.0, centerZ);
+    group.add(backRail);
 
-  const backRail = new THREE.Mesh(
-    new THREE.BoxGeometry(0.05, 0.045, cabHalfW * 1.65),
-    cabTrimMat
+    const ceiling = new THREE.Mesh(
+      new THREE.BoxGeometry(cabDepth, 0.06, cabHalfW * 2),
+      cabSteelMat
+    );
+    ceiling.position.set(centerX, 2.68, centerZ);
+    group.add(ceiling);
+
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xe6eed6,
+      emissive: 0xc2d8a8,
+      emissiveIntensity: 0.95,
+    });
+    const lamp = new THREE.Mesh(
+      new THREE.BoxGeometry(cabDepth * 0.56, 0.04, 0.96),
+      lampMat
+    );
+    lamp.position.set(centerX, 2.63, centerZ);
+    group.add(lamp);
+
+    const cabLight = new THREE.PointLight(0xd2e4bf, 3.6, 7.6, 1.25);
+    cabLight.position.set(centerX, 2.42, centerZ);
+    group.add(cabLight);
+
+    const panelBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.05), cabTrimMat);
+    panelBox.position.set(panelX, 1.25, centerZ + cabHalfW - 0.06);
+    group.add(panelBox);
+    const panelLed = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.07, 0.06),
+      new THREE.MeshStandardMaterial({
+        color: 0x62bd52,
+        emissive: 0x3b8e2e,
+        emissiveIntensity: 0.9,
+      })
+    );
+    panelLed.position.set(panelX, 1.31, centerZ + cabHalfW - 0.065);
+    group.add(panelLed);
+  };
+
+  buildElevatorCabShell(cabCenterX, exitPosition.z, cabBackX, 1, exitDoorX, exitDoorX + 0.45);
+
+  const spawnCabBackX = spawnPosition.x - cellSize * 0.48;
+  const spawnCabCenterX = (spawnCabBackX + arrivalDoorX) * 0.5;
+  buildElevatorCabShell(
+    spawnCabCenterX,
+    spawnPosition.z,
+    spawnCabBackX,
+    -1,
+    arrivalDoorX,
+    arrivalDoorX - 0.45
   );
-  backRail.position.set(cabBackX - 0.12, 1.0, exitPosition.z);
-  group.add(backRail);
 
-  const cabCeiling = new THREE.Mesh(
-    new THREE.BoxGeometry(cabDepth, 0.06, cabHalfW * 2),
-    cabSteelMat
-  );
-  cabCeiling.position.set(cabCenterX, 2.58, exitPosition.z);
-  group.add(cabCeiling);
-
-  const cabCeilingLampMat = new THREE.MeshStandardMaterial({
-    color: 0xe6eed6,
-    emissive: 0xc2d8a8,
-    emissiveIntensity: 0.95,
-  });
-  const cabCeilingLamp = new THREE.Mesh(
-    new THREE.BoxGeometry(cabDepth * 0.52, 0.04, 0.72),
-    cabCeilingLampMat
-  );
-  cabCeilingLamp.position.set(cabCenterX, 2.53, exitPosition.z);
-  group.add(cabCeilingLamp);
-
-  const cabLight = new THREE.PointLight(0xd2e4bf, 3.2, 6.2, 1.3);
-  cabLight.position.set(cabCenterX, 2.32, exitPosition.z);
-  group.add(cabLight);
-
-  // Illuminated button panel inside elevator right wall
-  const panelBox = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.42, 0.05), cabTrimMat);
-  panelBox.position.set(exitDoorX + 0.42, 1.25, exitPosition.z + cabHalfW - 0.06);
-  group.add(panelBox);
-  const panelLed = new THREE.Mesh(
-    new THREE.BoxGeometry(0.07, 0.07, 0.06),
-    new THREE.MeshStandardMaterial({
-      color: 0x62bd52,
-      emissive: 0x3b8e2e,
-      emissiveIntensity: 0.9,
-    })
-  );
-  panelLed.position.set(exitDoorX + 0.42, 1.31, exitPosition.z + cabHalfW - 0.065);
-  group.add(panelLed);
-
-  // Double sliding Exit Elevator Doors
+  // Double sliding Exit Elevator Doors (wide ~1.92m clear doorway)
   const exitDoorMat = new THREE.MeshStandardMaterial({
     color: 0x262d27,
     roughness: 0.45,
     metalness: 0.62,
   });
   const exitDoorLeft = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 2.44, 0.88),
+    new THREE.BoxGeometry(0.11, 2.52, 0.98),
     exitDoorMat
   );
-  exitDoorLeft.position.set(exitDoorX, 1.22, exitPosition.z - 0.445);
+  exitDoorLeft.position.set(exitDoorX, 1.26, exitPosition.z - 0.495);
   const exitDoorRight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 2.44, 0.88),
+    new THREE.BoxGeometry(0.11, 2.52, 0.98),
     exitDoorMat
   );
-  exitDoorRight.position.set(exitDoorX, 1.22, exitPosition.z + 0.445);
+  exitDoorRight.position.set(exitDoorX, 1.26, exitPosition.z + 0.495);
 
   const slitMat = new THREE.MeshStandardMaterial({
     color: 0x0b100b,
@@ -1017,11 +1054,11 @@ export function buildLevel(
     metalness: 0.8,
   });
   for (const leaf of [exitDoorLeft, exitDoorRight]) {
-    const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 2.38, 0.04), cabTrimMat);
-    seamStrip.position.set(0, 0, leaf === exitDoorLeft ? 0.42 : -0.42);
+    const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 2.46, 0.04), cabTrimMat);
+    seamStrip.position.set(0, 0, leaf === exitDoorLeft ? 0.47 : -0.47);
     leaf.add(seamStrip);
-    const viewSlit = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.36, 0.14), slitMat);
-    viewSlit.position.set(0, 0.42, leaf === exitDoorLeft ? 0.18 : -0.18);
+    const viewSlit = new THREE.Mesh(new THREE.BoxGeometry(0.125, 0.42, 0.16), slitMat);
+    viewSlit.position.set(0, 0.42, leaf === exitDoorLeft ? 0.21 : -0.21);
     leaf.add(viewSlit);
   }
   group.add(exitDoorLeft);
@@ -1033,24 +1070,24 @@ export function buildLevel(
     emissive: 0x7c1f18,
     emissiveIntensity: 0.75,
   });
-  const exitSign = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.9), exitSignMat);
-  exitSign.position.set(exitDoorX - 0.06, 2.6, exitPosition.z);
+  const exitSign = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 1.04), exitSignMat);
+  exitSign.position.set(exitDoorX - 0.06, 2.66, exitPosition.z);
   group.add(exitSign);
 
   // Double sliding Arrival Elevator Doors at Spawn
   const arrivalDoorLeft = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 2.44, 0.88),
+    new THREE.BoxGeometry(0.11, 2.52, 0.98),
     cabSteelMat
   );
-  arrivalDoorLeft.position.set(arrivalDoorX, 1.22, spawnPosition.z - 1.32);
+  arrivalDoorLeft.position.set(arrivalDoorX, 1.26, spawnPosition.z - 1.44);
   const arrivalDoorRight = new THREE.Mesh(
-    new THREE.BoxGeometry(0.11, 2.44, 0.88),
+    new THREE.BoxGeometry(0.11, 2.52, 0.98),
     cabSteelMat
   );
-  arrivalDoorRight.position.set(arrivalDoorX, 1.22, spawnPosition.z + 1.32);
+  arrivalDoorRight.position.set(arrivalDoorX, 1.26, spawnPosition.z + 1.44);
   for (const leaf of [arrivalDoorLeft, arrivalDoorRight]) {
-    const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 2.38, 0.04), cabTrimMat);
-    seamStrip.position.set(0, 0, leaf === arrivalDoorLeft ? 0.42 : -0.42);
+    const seamStrip = new THREE.Mesh(new THREE.BoxGeometry(0.125, 2.46, 0.04), cabTrimMat);
+    seamStrip.position.set(0, 0, leaf === arrivalDoorLeft ? 0.47 : -0.47);
     leaf.add(seamStrip);
   }
   group.add(arrivalDoorLeft);
@@ -1101,7 +1138,7 @@ export function buildLevel(
 
   const setExitDoorOpen = (progress: number): void => {
     exitDoorProgress = THREE.MathUtils.clamp(progress, 0, 1);
-    const offset = THREE.MathUtils.lerp(0.445, 1.32, exitDoorProgress);
+    const offset = THREE.MathUtils.lerp(0.495, 1.44, exitDoorProgress);
     exitDoorLeft.position.z = exitPosition.z - offset;
     exitDoorRight.position.z = exitPosition.z + offset;
   };
@@ -1112,7 +1149,7 @@ export function buildLevel(
 
   const setArrivalDoorOpen = (progress: number): void => {
     arrivalDoorProgress = THREE.MathUtils.clamp(progress, 0, 1);
-    const offset = THREE.MathUtils.lerp(0.445, 1.32, arrivalDoorProgress);
+    const offset = THREE.MathUtils.lerp(0.495, 1.44, arrivalDoorProgress);
     arrivalDoorLeft.position.z = spawnPosition.z - offset;
     arrivalDoorRight.position.z = spawnPosition.z + offset;
   };
@@ -1166,12 +1203,21 @@ export function buildLevel(
       }
     }
 
-    // Exit elevator closed door collision & inside-cab one-way lock
-    if (Math.abs(pos.z - exitPosition.z) < cellSize * 0.48) {
+    // Exit elevator closed door collision, cab walls & inside-cab one-way lock
+    if (Math.abs(pos.z - exitPosition.z) < cellSize * 0.5) {
       if (exitLockedInside) {
-        if (pos.x - radius < exitDoorX + 0.16) {
-          pos.x = exitDoorX + 0.16 + radius;
+        const doorClearMinX =
+          exitDoorX + 0.14 + (1 - exitDoorProgress) * (0.06 + radius);
+        if (pos.x < doorClearMinX) {
+          pos.x = doorClearMinX;
         }
+      } else if (exitDoorProgress < 0.72) {
+        if (pos.x + radius > exitDoorX - 0.06 && pos.x < exitDoorX + 0.45) {
+          pos.x = exitDoorX - 0.06 - radius;
+        }
+      }
+
+      if (pos.x > exitDoorX + 0.05) {
         if (pos.x + radius > cabBackX - 0.1) {
           pos.x = cabBackX - 0.1 - radius;
         }
@@ -1180,21 +1226,28 @@ export function buildLevel(
           exitPosition.z - cabHalfW + 0.1 + radius,
           exitPosition.z + cabHalfW - 0.1 - radius
         );
-      } else if (exitDoorProgress < 0.72) {
-        if (pos.x + radius > exitDoorX - 0.06 && pos.x < exitDoorX + 0.45) {
-          pos.x = exitDoorX - 0.06 - radius;
-        }
       }
     }
 
-    // Arrival elevator door collision while opening on a new level
-    if (
-      arrivalDoorProgress < 0.72 &&
-      Math.abs(pos.z - spawnPosition.z) < cellSize * 0.48 &&
-      pos.x < arrivalDoorX + 0.35 &&
-      pos.x + radius > arrivalDoorX - 0.06
-    ) {
-      pos.x = arrivalDoorX - 0.06 - radius;
+    // Arrival elevator cab walls & door collision while opening on a new level
+    if (Math.abs(pos.z - spawnPosition.z) < cellSize * 0.5 && pos.x < arrivalDoorX + 0.4) {
+      if (pos.x < arrivalDoorX - 0.05) {
+        if (pos.x - radius < spawnCabBackX + 0.1) {
+          pos.x = spawnCabBackX + 0.1 + radius;
+        }
+        pos.z = THREE.MathUtils.clamp(
+          pos.z,
+          spawnPosition.z - cabHalfW + 0.1 + radius,
+          spawnPosition.z + cabHalfW - 0.1 - radius
+        );
+      }
+      if (
+        arrivalDoorProgress < 0.72 &&
+        pos.x < arrivalDoorX + 0.35 &&
+        pos.x + radius > arrivalDoorX - 0.06
+      ) {
+        pos.x = arrivalDoorX - 0.06 - radius;
+      }
     }
   };
 

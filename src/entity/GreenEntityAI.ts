@@ -118,10 +118,10 @@ export class GreenEntityAI {
         ? 'LONG_CORRIDOR_HUNT'
         : 'CORNER_AMBUSH';
     }
-    if (r < 0.24) return 'DIRECT_CHARGE';
-    if (r < 0.52) return 'LONG_CORRIDOR_HUNT';
-    if (r < 0.72) return 'CORNER_AMBUSH';
-    if (r < 0.87) return 'SILENT_PURSUIT';
+    if (r < 0.16) return 'DIRECT_CHARGE';
+    if (r < 0.48) return 'LONG_CORRIDOR_HUNT';
+    if (r < 0.70) return 'CORNER_AMBUSH';
+    if (r < 0.86) return 'SILENT_PURSUIT';
     return 'FAKE_ESCAPE';
   }
 
@@ -592,7 +592,7 @@ export class GreenEntityAI {
         this.setState('OBSERVE');
       } else if (distToPlayer < 4.8 && this.hasLineOfSightToPlayer) {
         this.isStaring = false;
-        if (Math.random() < 0.78) {
+        if (Math.random() < 0.5) {
           this.startChase('DIRECT_CHARGE', player.position);
         } else {
           this.justVanishedQuietly = true;

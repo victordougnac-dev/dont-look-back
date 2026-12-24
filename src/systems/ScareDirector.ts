@@ -195,21 +195,21 @@ export class ScareDirector {
     ) {
       this.ai.pendingCornerAmbush = false;
       const canCornerLethal =
-        this.dynamicDirector.getTimeSinceLastJumpscare() >= 25;
+        this.dynamicDirector.getTimeSinceLastJumpscare() >= 38;
       const cornerRoll = Math.random();
       const cornerType: ScareEventType =
-        canCornerLethal && cornerRoll < 0.56
-          ? cornerRoll < 0.28
+        canCornerLethal && cornerRoll < 0.36
+          ? cornerRoll < 0.18
             ? 'PEEKER_CORNER_CHARGE'
             : 'CORNER_AMBUSH'
-          : cornerRoll < 0.85
+          : cornerRoll < 0.72
           ? 'CORNER_AMBUSH_FEINT'
           : Math.random() < 0.5
           ? 'THE_PEEKER'
           : 'CORNER_APPEARANCE';
       if (this.startScare(cornerType, player, flashlight)) {
         this.activeRecord = this.dynamicDirector.recordEncounterStart(cornerType);
-        this.scareCooldown = Math.max(8, tuning.minScareCooldown * 0.75);
+        this.scareCooldown = Math.max(10, tuning.minScareCooldown * 0.9);
       }
     } else if (
       this.graceTimer <= 0 &&
@@ -221,10 +221,21 @@ export class ScareDirector {
         const baseSpan = Math.max(5, tuning.maxScareCooldown - tuning.minScareCooldown);
         const darkCooldownScale = this.lastDarknessState ? 0.67 : 1.0;
         const calmScale = stress.level === 'Calm' ? 1.15 : 1.0;
+        const startedType = this.activeRecord?.type;
+        const isJumpscareActive =
+          startedType === 'CORNER_AMBUSH' ||
+          startedType === 'CORNER_AMBUSH_FEINT' ||
+          startedType === 'PEEKER_CORNER_CHARGE' ||
+          startedType === 'CORRIDOR_CHARGE' ||
+          startedType === 'THE_HEAD_TURN' ||
+          startedType === 'THE_HEAD_NOD' ||
+          startedType === 'SUDDEN_CLOSE';
+        const jumpscareScale = isJumpscareActive ? 1.35 : 1.0;
         this.scareCooldown =
           (tuning.minScareCooldown + Math.random() * baseSpan) *
           darkCooldownScale *
-          calmScale;
+          calmScale *
+          jumpscareScale;
       } else if (this.scareCooldown <= 0) {
         this.scareCooldown = this.lastDarknessState ? 2.5 : 3.5;
       }
