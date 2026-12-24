@@ -333,10 +333,9 @@ export class AudioEngine {
 
     this.playerStepParity = !this.playerStepParity;
     const parityPitch = this.playerStepParity ? 0.96 : 1.04;
-    const jitter = 0.95 + Math.random() * 0.1;
-    const intensity = crouching ? 0.52 : sprinting ? 1.38 : 0.95;
+    const jitter = 0.96 + Math.random() * 0.08;
+    const intensity = crouching ? 0.45 : sprinting ? 1.32 : 0.95;
 
-    // Optional subtle left/right stereo shift for natural gait
     let dest: AudioNode = this.sfxGain;
     if (typeof this.ctx.createStereoPanner === 'function') {
       const panner = this.ctx.createStereoPanner();
@@ -345,89 +344,97 @@ export class AudioEngine {
       dest = panner;
     }
 
-    // Surface acoustic profile
+    // Clean hard-stone shoe resonance per floor (no long noise rustle)
     const profile =
       surface === 'wet_tile'
-        ? { thud: 145, slap: 1280, scuff: 2650, q: 2.1, tail: 0.115 }
+        ? { heel: 210, click: 540, tap: 1180, tapGain: 0.13 }
         : surface === 'tile'
-        ? { thud: 138, slap: 1180, scuff: 2350, q: 1.9, tail: 0.085 }
-        : surface === 'concrete'
-        ? { thud: 125, slap: 980, scuff: 2500, q: 1.5, tail: 0.09 }
+        ? { heel: 198, click: 510, tap: 1120, tapGain: 0.12 }
         : surface === 'metal'
-        ? { thud: 175, slap: 1680, scuff: 2950, q: 2.8, tail: 0.125 }
-        : { thud: 112, slap: 840, scuff: 1950, q: 1.3, tail: 0.075 }; // office carpet/tile
+        ? { heel: 230, click: 640, tap: 1380, tapGain: 0.14 }
+        : surface === 'concrete'
+        ? { heel: 192, click: 485, tap: 1020, tapGain: 0.12 }
+        : { heel: 180, click: 450, tap: 940, tapGain: 0.105 };
 
-    // 1. Low-mid heel impact thud
-    const thudOsc = this.ctx.createOscillator();
-    const thudGain = this.ctx.createGain();
-    thudOsc.type = surface === 'metal' ? 'triangle' : 'sine';
-    const fStart = profile.thud * parityPitch * jitter * (sprinting ? 1.15 : crouching ? 0.85 : 1.0);
-    thudOsc.frequency.setValueAtTime(fStart, now);
-    thudOsc.frequency.exponentialRampToValueAtTime(Math.max(44, fStart * 0.42), now + 0.068);
-    thudGain.gain.setValueAtTime(0.001, now);
-    thudGain.gain.linearRampToValueAtTime(0.24 * intensity, now + 0.006);
-    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
-    thudOsc.connect(thudGain);
-    thudGain.connect(dest);
-    thudOsc.start(now);
-    thudOsc.stop(now + 0.09);
+    const rateScale = parityPitch * jitter * (sprinting ? 1.1 : crouching ? 0.9 : 1.0);
 
-    // 2. Crisp shoe-sole contact slap (audible on Chromebook & laptop speakers)
-    const slapSrc = this.ctx.createBufferSource();
-    slapSrc.buffer = this.noiseBuffer;
-    const slapFilter = this.ctx.createBiquadFilter();
-    slapFilter.type = 'bandpass';
-    slapFilter.frequency.setValueAtTime(
-      profile.slap * parityPitch * jitter * (sprinting ? 1.12 : 1.0),
-      now
-    );
-    slapFilter.frequency.exponentialRampToValueAtTime(profile.slap * 0.65, now + profile.tail);
-    slapFilter.Q.value = profile.q;
+    // 1. Tight heel-to-stone body thud (clean 38ms pitched drop, zero mud)
+    const heelOsc = this.ctx.createOscillator();
+    const heelGain = this.ctx.createGain();
+    heelOsc.type = 'sine';
+    const heelStart = profile.heel * rateScale;
+    heelOsc.frequency.setValueAtTime(heelStart, now);
+    heelOsc.frequency.exponentialRampToValueAtTime(Math.max(52, heelStart * 0.34), now + 0.036);
+    heelGain.gain.setValueAtTime(0.001, now);
+    heelGain.gain.linearRampToValueAtTime(0.28 * intensity, now + 0.003);
+    heelGain.gain.exponentialRampToValueAtTime(0.001, now + 0.044);
+    heelOsc.connect(heelGain);
+    heelGain.connect(dest);
+    heelOsc.start(now);
+    heelOsc.stop(now + 0.05);
 
-    const slapGain = this.ctx.createGain();
-    slapGain.gain.setValueAtTime(0.001, now);
-    slapGain.gain.linearRampToValueAtTime(0.26 * intensity, now + 0.005);
-    slapGain.gain.exponentialRampToValueAtTime(0.001, now + profile.tail);
-    slapSrc.connect(slapFilter);
-    slapFilter.connect(slapGain);
-    slapGain.connect(dest);
-    slapSrc.start(now, Math.random() * 0.6, profile.tail + 0.02);
+    // 2. Crisp hard shoe-heel click on stone (18ms percussive wood/stone "tock")
+    const clickOsc = this.ctx.createOscillator();
+    const clickGain = this.ctx.createGain();
+    clickOsc.type = 'triangle';
+    const clickStart = profile.click * rateScale;
+    clickOsc.frequency.setValueAtTime(clickStart, now);
+    clickOsc.frequency.exponentialRampToValueAtTime(clickStart * 0.42, now + 0.018);
+    clickGain.gain.setValueAtTime(0.001, now);
+    clickGain.gain.linearRampToValueAtTime(0.14 * intensity, now + 0.002);
+    clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+    clickOsc.connect(clickGain);
+    clickGain.connect(dest);
+    clickOsc.start(now);
+    clickOsc.stop(now + 0.026);
 
-    // 3. Subtle toe push-off grit/scuff (gives realistic two-stage heel-to-toe cadence)
+    // 3. Ultra-brief 16ms mineral contact tick (sharp Q=3.6 impulse — NO leafy rustle tail)
+    const tickSrc = this.ctx.createBufferSource();
+    tickSrc.buffer = this.noiseBuffer;
+    const tickFilter = this.ctx.createBiquadFilter();
+    tickFilter.type = 'bandpass';
+    tickFilter.frequency.setValueAtTime(profile.tap * rateScale, now);
+    tickFilter.Q.value = 3.6;
+    const tickGain = this.ctx.createGain();
+    tickGain.gain.setValueAtTime(0.001, now);
+    tickGain.gain.linearRampToValueAtTime(profile.tapGain * intensity, now + 0.002);
+    tickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.017);
+    tickSrc.connect(tickFilter);
+    tickFilter.connect(tickGain);
+    tickGain.connect(dest);
+    tickSrc.start(now, Math.random() * 0.5, 0.022);
+
+    // 4. Clean second sole-ball tap ~30ms later (authentic shoe-on-stone "klack-tupp")
     if (!crouching) {
-      const toeAt = now + (sprinting ? 0.02 : 0.03);
-      const scuffSrc = this.ctx.createBufferSource();
-      scuffSrc.buffer = this.noiseBuffer;
-      const scuffFilter = this.ctx.createBiquadFilter();
-      scuffFilter.type = 'bandpass';
-      scuffFilter.frequency.value = profile.scuff * jitter;
-      scuffFilter.Q.value = 1.7;
-      const scuffGain = this.ctx.createGain();
-      scuffGain.gain.setValueAtTime(0.001, toeAt);
-      scuffGain.gain.linearRampToValueAtTime((sprinting ? 0.13 : 0.075) * intensity, toeAt + 0.006);
-      scuffGain.gain.exponentialRampToValueAtTime(0.001, toeAt + 0.055);
-      scuffSrc.connect(scuffFilter);
-      scuffFilter.connect(scuffGain);
-      scuffGain.connect(dest);
-      scuffSrc.start(toeAt, Math.random() * 0.6, 0.07);
-    }
+      const toeAt = now + (sprinting ? 0.024 : 0.032);
+      const toeOsc = this.ctx.createOscillator();
+      const toeGain = this.ctx.createGain();
+      toeOsc.type = 'sine';
+      const toeFreq = profile.heel * 0.84 * rateScale;
+      toeOsc.frequency.setValueAtTime(toeFreq, toeAt);
+      toeOsc.frequency.exponentialRampToValueAtTime(Math.max(48, toeFreq * 0.4), toeAt + 0.026);
+      toeGain.gain.setValueAtTime(0.001, toeAt);
+      toeGain.gain.linearRampToValueAtTime((sprinting ? 0.17 : 0.12) * intensity, toeAt + 0.003);
+      toeGain.gain.exponentialRampToValueAtTime(0.001, toeAt + 0.032);
+      toeOsc.connect(toeGain);
+      toeGain.connect(dest);
+      toeOsc.start(toeAt);
+      toeOsc.stop(toeAt + 0.036);
 
-    // 4. Faint wet tile splash or metallic grate resonance when applicable
-    if (surface === 'metal' || surface === 'wet_tile') {
-      const resOsc = this.ctx.createOscillator();
-      const resGain = this.ctx.createGain();
-      resOsc.type = 'triangle';
-      resOsc.frequency.setValueAtTime(
-        (surface === 'metal' ? 410 : 590) * parityPitch * jitter,
-        now
-      );
-      resOsc.frequency.exponentialRampToValueAtTime(surface === 'metal' ? 240 : 420, now + 0.09);
-      resGain.gain.setValueAtTime(0.045 * intensity, now);
-      resGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
-      resOsc.connect(resGain);
-      resGain.connect(dest);
-      resOsc.start(now);
-      resOsc.stop(now + 0.1);
+      const toeTick = this.ctx.createBufferSource();
+      toeTick.buffer = this.noiseBuffer;
+      const toeFilter = this.ctx.createBiquadFilter();
+      toeFilter.type = 'bandpass';
+      toeFilter.frequency.value = profile.tap * 0.82 * rateScale;
+      toeFilter.Q.value = 3.8;
+      const toeTickGain = this.ctx.createGain();
+      toeTickGain.gain.setValueAtTime(0.001, toeAt);
+      toeTickGain.gain.linearRampToValueAtTime(0.065 * intensity, toeAt + 0.002);
+      toeTickGain.gain.exponentialRampToValueAtTime(0.001, toeAt + 0.013);
+      toeTick.connect(toeFilter);
+      toeFilter.connect(toeTickGain);
+      toeTickGain.connect(dest);
+      toeTick.start(toeAt, Math.random() * 0.5, 0.018);
     }
   }
 
