@@ -14,7 +14,7 @@ import {
 import { LEVELS, TEST_ROOM } from '../world/LevelData';
 import { BuiltLevel, LockedDoorRef, buildLevel } from '../world/LevelBuilder';
 import { FlashlightSystem } from '../systems/FlashlightSystem';
-import { AudioEngine } from '../systems/AudioEngine';
+import { AudioEngine, FootstepSurface } from '../systems/AudioEngine';
 import { PlayerController } from './PlayerController';
 import { HUD } from '../ui/HUD';
 import { EntityShowcase } from '../entity/EntityShowcase';
@@ -177,7 +177,20 @@ export class GameEngine {
       onInteract: () => this.handleInteract(),
       onCycleFlashlightRange: (dir) => this.handleCycleRange(dir),
       onUseBattery: () => this.handleUseBattery(),
-      onFootstep: (sprinting, crouching) => this.audio.playFootstep(sprinting, crouching),
+      onFootstep: (sprinting, crouching) => {
+        const id = this.currentLevel?.definition.id ?? 1;
+        const surface: FootstepSurface =
+          id === 1
+            ? 'office'
+            : id === 2
+            ? 'wet_tile'
+            : id === 3
+            ? 'tile'
+            : id === 5
+            ? 'metal'
+            : 'concrete';
+        this.audio.playFootstep(sprinting, crouching, surface);
+      },
       onPause: () => this.togglePause(),
     });
 

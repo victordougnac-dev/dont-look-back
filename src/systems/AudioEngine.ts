@@ -1,6 +1,8 @@
 import { HorrorPacingState } from '../types';
 import introDanceUrl from '../assets/intro_dance.mp3';
 
+export type FootstepSurface = 'office' | 'wet_tile' | 'tile' | 'concrete' | 'metal';
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -26,6 +28,7 @@ export class AudioEngine {
   private started = false;
   private ambientClankTimer = 9;
   private danceBeatTimer = 0;
+  private playerStepParity = false;
   muted = false;
   masterVolume = 0.78;
   musicVolume = 0.75;
@@ -319,26 +322,113 @@ export class AudioEngine {
     osc.stop(now + 0.045);
   }
 
-  playFootstep(sprinting: boolean, crouching: boolean): void {
+  playFootstep(
+    sprinting: boolean,
+    crouching: boolean,
+    surface: FootstepSurface = 'office'
+  ): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = crouching ? 180 : sprinting ? 340 : 250;
-    filter.Q.value = 1.6;
+    this.playerStepParity = !this.playerStepParity;
+    const parityPitch = this.playerStepParity ? 0.96 : 1.04;
+    const jitter = 0.95 + Math.random() * 0.1;
+    const intensity = crouching ? 0.52 : sprinting ? 1.38 : 0.95;
 
-    const gain = this.ctx.createGain();
-    const vol = crouching ? 0.03 : sprinting ? 0.11 : 0.06;
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    // Optional subtle left/right stereo shift for natural gait
+    let dest: AudioNode = this.sfxGain;
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(this.playerStepParity ? -0.14 : 0.14, now);
+      panner.connect(this.sfxGain);
+      dest = panner;
+    }
 
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.sfxGain);
-    src.start(now, Math.random() * 0.5, 0.1);
+    // Surface acoustic profile
+    const profile =
+      surface === 'wet_tile'
+        ? { thud: 145, slap: 1280, scuff: 2650, q: 2.1, tail: 0.115 }
+        : surface === 'tile'
+        ? { thud: 138, slap: 1180, scuff: 2350, q: 1.9, tail: 0.085 }
+        : surface === 'concrete'
+        ? { thud: 125, slap: 980, scuff: 2500, q: 1.5, tail: 0.09 }
+        : surface === 'metal'
+        ? { thud: 175, slap: 1680, scuff: 2950, q: 2.8, tail: 0.125 }
+        : { thud: 112, slap: 840, scuff: 1950, q: 1.3, tail: 0.075 }; // office carpet/tile
+
+    // 1. Low-mid heel impact thud
+    const thudOsc = this.ctx.createOscillator();
+    const thudGain = this.ctx.createGain();
+    thudOsc.type = surface === 'metal' ? 'triangle' : 'sine';
+    const fStart = profile.thud * parityPitch * jitter * (sprinting ? 1.15 : crouching ? 0.85 : 1.0);
+    thudOsc.frequency.setValueAtTime(fStart, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(Math.max(44, fStart * 0.42), now + 0.068);
+    thudGain.gain.setValueAtTime(0.001, now);
+    thudGain.gain.linearRampToValueAtTime(0.24 * intensity, now + 0.006);
+    thudGain.gain.exponentialRampToValueAtTime(0.001, now + 0.082);
+    thudOsc.connect(thudGain);
+    thudGain.connect(dest);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.09);
+
+    // 2. Crisp shoe-sole contact slap (audible on Chromebook & laptop speakers)
+    const slapSrc = this.ctx.createBufferSource();
+    slapSrc.buffer = this.noiseBuffer;
+    const slapFilter = this.ctx.createBiquadFilter();
+    slapFilter.type = 'bandpass';
+    slapFilter.frequency.setValueAtTime(
+      profile.slap * parityPitch * jitter * (sprinting ? 1.12 : 1.0),
+      now
+    );
+    slapFilter.frequency.exponentialRampToValueAtTime(profile.slap * 0.65, now + profile.tail);
+    slapFilter.Q.value = profile.q;
+
+    const slapGain = this.ctx.createGain();
+    slapGain.gain.setValueAtTime(0.001, now);
+    slapGain.gain.linearRampToValueAtTime(0.26 * intensity, now + 0.005);
+    slapGain.gain.exponentialRampToValueAtTime(0.001, now + profile.tail);
+    slapSrc.connect(slapFilter);
+    slapFilter.connect(slapGain);
+    slapGain.connect(dest);
+    slapSrc.start(now, Math.random() * 0.6, profile.tail + 0.02);
+
+    // 3. Subtle toe push-off grit/scuff (gives realistic two-stage heel-to-toe cadence)
+    if (!crouching) {
+      const toeAt = now + (sprinting ? 0.02 : 0.03);
+      const scuffSrc = this.ctx.createBufferSource();
+      scuffSrc.buffer = this.noiseBuffer;
+      const scuffFilter = this.ctx.createBiquadFilter();
+      scuffFilter.type = 'bandpass';
+      scuffFilter.frequency.value = profile.scuff * jitter;
+      scuffFilter.Q.value = 1.7;
+      const scuffGain = this.ctx.createGain();
+      scuffGain.gain.setValueAtTime(0.001, toeAt);
+      scuffGain.gain.linearRampToValueAtTime((sprinting ? 0.13 : 0.075) * intensity, toeAt + 0.006);
+      scuffGain.gain.exponentialRampToValueAtTime(0.001, toeAt + 0.055);
+      scuffSrc.connect(scuffFilter);
+      scuffFilter.connect(scuffGain);
+      scuffGain.connect(dest);
+      scuffSrc.start(toeAt, Math.random() * 0.6, 0.07);
+    }
+
+    // 4. Faint wet tile splash or metallic grate resonance when applicable
+    if (surface === 'metal' || surface === 'wet_tile') {
+      const resOsc = this.ctx.createOscillator();
+      const resGain = this.ctx.createGain();
+      resOsc.type = 'triangle';
+      resOsc.frequency.setValueAtTime(
+        (surface === 'metal' ? 410 : 590) * parityPitch * jitter,
+        now
+      );
+      resOsc.frequency.exponentialRampToValueAtTime(surface === 'metal' ? 240 : 420, now + 0.09);
+      resGain.gain.setValueAtTime(0.045 * intensity, now);
+      resGain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      resOsc.connect(resGain);
+      resGain.connect(dest);
+      resOsc.start(now);
+      resOsc.stop(now + 0.1);
+    }
   }
 
   playPickup(kind: 'battery' | 'fuse'): void {

@@ -396,7 +396,10 @@ export class PlayerController {
 
     const speed = this.isCrouching ? 1.95 : this.isSprinting ? 5.1 : 3.25;
 
+    let movedDist = 0;
     if (this.isMoving) {
+      const prevX = this.position.x;
+      const prevZ = this.position.z;
       const sin = Math.sin(this.yaw);
       const cos = Math.cos(this.yaw);
       const fx = -sin;
@@ -413,6 +416,7 @@ export class PlayerController {
       this.position.x += vx;
       this.position.z += vz;
       level.resolveCircleCollision(this.position, this.radius);
+      movedDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
     }
 
     // Smooth crouch camera height + subtle head bob
@@ -424,7 +428,8 @@ export class PlayerController {
     );
 
     let bobOffset = 0;
-    if (this.isMoving) {
+    const isActuallyMoving = this.isMoving && movedDist > 0.001;
+    if (isActuallyMoving) {
       const bobRate = this.isSprinting ? 11.5 : this.isCrouching ? 5.5 : 8.0;
       const bobAmp = this.isSprinting ? 0.055 : this.isCrouching ? 0.022 : 0.036;
       this.bobClock += dt * bobRate;
@@ -432,11 +437,11 @@ export class PlayerController {
 
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
-        this.stepTimer = this.isSprinting ? 0.31 : this.isCrouching ? 0.62 : 0.46;
+        this.stepTimer = this.isSprinting ? 0.30 : this.isCrouching ? 0.60 : 0.45;
         this.onFootstep?.(this.isSprinting, this.isCrouching);
       }
     } else {
-      this.stepTimer = 0.08;
+      this.stepTimer = 0.06;
     }
 
     this.noiseLevel = !this.isMoving
