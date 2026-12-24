@@ -525,12 +525,11 @@ function createSeamlessSkinnedBodyGeometry(radialTrunk = 18, radialLimb = 10): T
 }
 
 function createCoherentSkullGeometry(): THREE.BufferGeometry {
-  // Reference-matched sleek alien head (download_2.webp / 215332.png):
-  // - Smooth egg/pear crown slightly narrower than the eye-cheek temples (NO bloated forehead!)
-  // - Widest across the eyes & upper cheeks (~0.29m wide, matching ~0.85x shoulder width)
-  // - Smooth twin brow arches + gentle forward-sloping snout
-  // - Clean heart/alien V-taper into a compact chin & slender neck
-  const geo = new THREE.SphereGeometry(0.144, 32, 26);
+  // Reference-matched sleek alien head (scary version of d8f714051a84d17b3baec24b476e0e2b.png):
+  // - Smooth egg/pear crown tapering cleanly down through high cheekbones to a compact chin
+  // - Large deep-set oval orbital hollows for huge pitch-black almond eyes
+  // - Smooth broad forward-sloping alien snout down to wide crescent smile slit
+  const geo = new THREE.SphereGeometry(0.146, 32, 26);
   const pos = geo.attributes.position;
 
   for (let i = 0; i < pos.count; i++) {
@@ -538,90 +537,90 @@ function createCoherentSkullGeometry(): THREE.BufferGeometry {
     let y = pos.getY(i);
     let z = pos.getZ(i);
 
-    // Compact vertical egg proportions (~0.335m tall)
-    y *= 1.16;
+    // Tall sleek alien egg cranium with broad rounded forehead
+    y *= 1.19;
 
     if (y > 0.018) {
-      // Smooth dome curving gently inward toward top crown (never mushrooming wider than cheeks)
-      const topT = Math.min(1, (y - 0.018) / 0.15);
-      x *= 1.04 - Math.pow(topT, 1.55) * 0.24;
-      z *= 1.02 - Math.pow(topT, 1.9) * 0.12;
+      // Broad smooth rounded alien dome (no pointed cone top)
+      const topT = Math.min(1, (y - 0.018) / 0.156);
+      x *= 1.06 - Math.pow(topT, 2.35) * 0.12;
+      z *= 1.02 - Math.pow(topT, 2.1) * 0.1;
       if (z < -0.015) {
         z -= topT * 0.01;
       }
     } else {
-      // Sleek V-taper down toward chin & neck
-      const lowT = Math.min(1, (-y + 0.018) / 0.15);
+      // Sleek V-taper down toward chin & slender neck
+      const lowT = Math.min(1, (-y + 0.018) / 0.156);
       if (z < 0.01) {
-        x *= 1.0 - lowT * 0.52;
+        x *= 1.0 - lowT * 0.54;
       } else {
-        x *= 1.02 - lowT * 0.34;
+        x *= 1.01 - lowT * 0.37;
       }
       z *= 1.0 - lowT * 0.16;
     }
 
     // Smooth occipital underside tapering neatly onto the top of the slender neck
-    if (y < -0.105) {
-      y = -0.105 + (y + 0.105) * 0.24;
+    if (y < -0.108) {
+      y = -0.108 + (y + 0.108) * 0.24;
     }
 
     if (z > 0.01) {
       const absX = Math.abs(x);
 
-      // 1. Soft orbital cradles seated flush inside the wide eye-temples
-      const eyeDx = (absX - 0.054) / 0.044;
-      const eyeDy = (y - 0.018) / 0.036;
+      // 1. Deep oversized oval eye sockets seated high & wide
+      const eyeDx = (absX - 0.052) / 0.048;
+      const eyeDy = (y - 0.022) / 0.044;
       const eyeDistSq = eyeDx * eyeDx + eyeDy * eyeDy;
-      if (eyeDistSq < 1.4) {
-        z -= Math.exp(-eyeDistSq * 1.65) * 0.018;
+      if (eyeDistSq < 1.5) {
+        z -= Math.exp(-eyeDistSq * 1.45) * 0.024;
       }
 
-      // 2. Smooth frog-alien upper brow arches framing each eye (download_2.webp)
-      const browDx = (absX - 0.052) / 0.048;
-      const browDy = (y - 0.062) / 0.022;
+      // 2. Smooth organic upper orbital ridge (no sharp cartoon bars)
+      const browDx = (absX - 0.051) / 0.052;
+      const browDy = (y - 0.068) / 0.025;
       const browDistSq = browDx * browDx + browDy * browDy;
-      if (browDistSq < 1.5) {
-        z += Math.exp(-browDistSq * 1.7) * 0.019;
+      if (browDistSq < 1.55) {
+        z += Math.exp(-browDistSq * 1.65) * 0.014;
       }
 
-      // 3. Smooth broad forward-sloping alien snout / nose bridge down to upper lip
-      const snoutDx = absX / 0.044;
-      const snoutDy = (y + 0.014) / 0.044;
+      // 3. Smooth broad forward-sloping alien snout / muzzle down to upper lip
+      const snoutDx = absX / 0.054;
+      const snoutDy = (y + 0.014) / 0.05;
       const snoutSq = snoutDx * snoutDx + snoutDy * snoutDy;
-      if (snoutSq < 2.2) {
-        const snoutLift = Math.exp(-snoutSq * 1.2);
-        const lowerBridge = 0.68 + 0.32 * Math.max(0, 1 - Math.abs(y + 0.022) / 0.035);
-        z += snoutLift * lowerBridge * 0.038;
+      if (snoutSq < 2.25) {
+        const snoutLift = Math.exp(-snoutSq * 1.05);
+        const lowerBridge = 0.66 + 0.34 * Math.max(0, 1 - Math.abs(y + 0.022) / 0.038);
+        z += snoutLift * lowerBridge * 0.032;
         const nosDx = (absX - 0.012) / 0.0055;
         const nosDy = (y + 0.03) / 0.006;
         const nosSq = nosDx * nosDx + nosDy * nosDy;
         if (nosSq < 1.25) {
-          z -= Math.exp(-nosSq * 1.8) * 0.006;
+          z -= Math.exp(-nosSq * 1.8) * 0.004;
         }
       }
 
-      // 4. Subtle cheekbones curving seamlessly into the wide smile
-      const cheekDx = (absX - 0.078) / 0.036;
-      const cheekDy = (y + 0.008) / 0.028;
+      // 4. Gaunt sculpted cheekbones tapering into wide crescent mouth corners
+      const cheekDx = (absX - 0.08) / 0.037;
+      const cheekDy = (y + 0.008) / 0.029;
       const cheekSq = cheekDx * cheekDx + cheekDy * cheekDy;
       if (cheekSq < 1.5) {
         const cLift = Math.exp(-cheekSq * 1.65);
-        z += cLift * 0.013;
-        x += Math.sign(x) * cLift * 0.007;
+        z += cLift * 0.014;
+        x += Math.sign(x) * cLift * 0.008;
       }
 
-      // 5. Smooth tear-free concave mouth recess under the curved upper smile lip
-      const mT = Math.max(0, 1 - absX / 0.09);
-      const smileCurveY = -0.05 + Math.pow(1 - mT, 1.6) * 0.026;
+      // 5. Wide tear-free concave mouth hollow under curved upper crescent smile
+      const mT = Math.max(0, 1 - absX / 0.096);
+      const smileCurveY = -0.049 + Math.pow(1 - mT, 1.55) * 0.028;
       if (mT > 0.02) {
         const distBelow = smileCurveY - y;
         if (distBelow > 0) {
-          const pocket = Math.min(1, distBelow / 0.036) * Math.pow(Math.min(1, mT * 1.9), 1.35);
+          const pocket = Math.min(1, distBelow / 0.038) * Math.pow(Math.min(1, mT * 1.9), 1.3);
           const frontFactor = Math.min(1, Math.max(0, (z - 0.015) / 0.05));
           const recess = pocket * frontFactor;
-          z -= recess * 0.074;
+          z -= recess * 0.078;
           y += recess * 0.008;
-        } else if (absX < 0.088) {
+        } else if (absX < 0.094) {
           const lipDist = (y - smileCurveY) / 0.011;
           if (lipDist >= 0 && lipDist < 1.3) {
             z += Math.exp(-lipDist * lipDist * 2.1) * 0.006 * mT;
@@ -759,10 +758,10 @@ export class GreenEntityModel {
     const horrorEyeOverlayMat = new THREE.MeshStandardMaterial({
       map: horrorEyeTex,
       color: 0xffffff,
-      roughness: 0.03,
-      metalness: 0.14,
-      emissive: 0x220806,
-      emissiveIntensity: 0.26,
+      roughness: 0.02,
+      metalness: 0.16,
+      emissive: 0x050805,
+      emissiveIntensity: 0.12,
       transparent: true,
       opacity: 1,
       depthWrite: false,
@@ -770,9 +769,9 @@ export class GreenEntityModel {
     this.horrorEyeOverlayMat = horrorEyeOverlayMat;
 
     const catchlightMat = new THREE.MeshBasicMaterial({
-      color: 0xf4faf0,
+      color: 0xeaf2e4,
       transparent: true,
-      opacity: 0.65,
+      opacity: 0.42,
     });
     this.catchlightMat = catchlightMat;
 
@@ -781,8 +780,8 @@ export class GreenEntityModel {
     });
 
     const toothMat = new THREE.MeshStandardMaterial({
-      color: 0xc8bfa0,
-      roughness: 0.32,
+      color: 0x9c947a,
+      roughness: 0.42,
       metalness: 0.04,
     });
 
@@ -833,11 +832,11 @@ export class GreenEntityModel {
     head.add(skullMesh);
 
     const innerMouthBackdrop = new THREE.Mesh(
-      new THREE.SphereGeometry(0.084, 16, 12),
+      new THREE.SphereGeometry(0.086, 16, 12),
       mouthVoidMat
     );
-    innerMouthBackdrop.scale.set(0.86, 0.72, 0.56);
-    innerMouthBackdrop.position.set(0, 0.034, 0.018);
+    innerMouthBackdrop.scale.set(0.94, 0.48, 0.44);
+    innerMouthBackdrop.position.set(0, 0.036, 0.014);
     head.add(innerMouthBackdrop);
     this.innerMouthBackdrop = innerMouthBackdrop;
 
@@ -859,42 +858,42 @@ export class GreenEntityModel {
     browPivot.add(scowlBrows);
     this.scowlBrows = scowlBrows;
 
-    // Eyes embedded naturally in orbital sockets: bright expressive GIF eyes (m=0) -> bloodshot pitch-black voids (m=1)
+    // Eyes embedded naturally in orbital sockets: bright expressive GIF eyes (m=0) -> huge glossy pitch-black alien voids (m=1)
     const buildEye = (side: -1 | 1): THREE.Group => {
       const eyePivot = new THREE.Group();
-      eyePivot.position.set(side * 0.047, 0.105, 0.097);
-      eyePivot.rotation.z = side * 0.05;
-      eyePivot.rotation.y = side * 0.13;
+      eyePivot.position.set(side * 0.051, 0.112, 0.105);
+      eyePivot.rotation.z = side * -0.08;
+      eyePivot.rotation.y = side * 0.14;
       head.add(eyePivot);
 
       const eyeball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.041, 18, 16),
+        new THREE.SphereGeometry(0.047, 18, 16),
         eyeMat
       );
-      eyeball.scale.set(0.98, 1.04, 0.82);
+      eyeball.scale.set(1.06, 1.15, 0.78);
       eyePivot.add(eyeball);
 
       const horrorOverlay = new THREE.Mesh(
-        new THREE.SphereGeometry(0.0418, 18, 16),
+        new THREE.SphereGeometry(0.0478, 18, 16),
         horrorEyeOverlayMat
       );
-      horrorOverlay.scale.set(0.98, 1.04, 0.82);
+      horrorOverlay.scale.set(1.06, 1.15, 0.78);
       eyePivot.add(horrorOverlay);
 
       const lidRim = new THREE.Mesh(
-        new THREE.TorusGeometry(0.04, 0.0036, 6, 16),
+        new THREE.TorusGeometry(0.046, 0.0042, 6, 16),
         darkSocketMat
       );
-      lidRim.scale.set(1.02, 1.06, 0.52);
-      lidRim.position.set(0, 0, 0.005);
+      lidRim.scale.set(1.07, 1.15, 0.48);
+      lidRim.position.set(0, 0, 0.004);
       eyePivot.add(lidRim);
       this.lidRims.push(lidRim);
 
       const glintMain = new THREE.Mesh(
-        new THREE.SphereGeometry(0.0056, 6, 6),
+        new THREE.SphereGeometry(0.0048, 6, 6),
         catchlightMat
       );
-      glintMain.position.set(-0.01, 0.013, 0.032);
+      glintMain.position.set(-0.012, 0.016, 0.036);
       eyePivot.add(glintMain);
 
       return eyePivot;
@@ -903,24 +902,24 @@ export class GreenEntityModel {
     const leftEyePivot = buildEye(-1);
     const rightEyePivot = buildEye(1);
 
-    // Upper teeth group (hidden at morph=0, sprouts long razor needle fangs inside widened jaw during horror morph)
+    // Upper teeth group recessed cleanly inside the dark mouth void (revealed as mouth opens)
     const upperTeethGroup = new THREE.Group();
-    upperTeethGroup.position.set(0, 0.044, 0);
+    upperTeethGroup.position.set(0, 0.043, 0);
     head.add(upperTeethGroup);
     this.upperTeethGroup = upperTeethGroup;
 
-    const toothGeo = new THREE.ConeGeometry(0.0034, 0.022, 4);
+    const toothGeo = new THREE.ConeGeometry(0.003, 0.019, 4);
     for (let i = -6; i <= 6; i++) {
-      const angle = (i / 6.2) * 0.96;
+      const angle = (i / 6.2) * 0.94;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = Math.PI * 0.94;
-      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.0011;
-      const fangBoost = Math.abs(i) === 3 ? 1.32 : 1.0;
-      tooth.scale.y = (0.76 + ((Math.abs(i * 19) % 4) * 0.18)) * fangBoost;
+      const jitter = ((Math.abs(i * 37) % 5) - 2) * 0.001;
+      const fangBoost = Math.abs(i) === 3 ? 1.28 : 1.0;
+      tooth.scale.y = (0.74 + ((Math.abs(i * 19) % 4) * 0.16)) * fangBoost;
       tooth.position.set(
-        Math.sin(angle) * 0.058,
-        -0.006 + Math.abs(i) * 0.0018 + jitter,
-        0.081 - (1 - Math.cos(angle)) * 0.028
+        Math.sin(angle) * 0.054,
+        -0.004 + Math.abs(i) * 0.0017 + jitter,
+        0.077 - (1 - Math.cos(angle)) * 0.026
       );
       upperTeethGroup.add(tooth);
     }
@@ -944,20 +943,20 @@ export class GreenEntityModel {
     jawPivot.add(lowerJawMesh);
 
     const lowerTeethGroup = new THREE.Group();
-    lowerTeethGroup.position.set(0, -0.004, 0);
+    lowerTeethGroup.position.set(0, -0.003, 0);
     jawPivot.add(lowerTeethGroup);
     this.lowerTeethGroup = lowerTeethGroup;
 
     for (let i = -6; i <= 6; i++) {
-      const angle = (i / 6.2) * 0.94;
+      const angle = (i / 6.2) * 0.92;
       const tooth = new THREE.Mesh(toothGeo, toothMat);
       tooth.rotation.x = -0.08;
-      const fangBoost = Math.abs(i) === 3 ? 1.3 : 1.0;
-      tooth.scale.y = (0.72 + ((Math.abs(i * 23) % 4) * 0.18)) * fangBoost;
+      const fangBoost = Math.abs(i) === 3 ? 1.26 : 1.0;
+      tooth.scale.y = (0.7 + ((Math.abs(i * 23) % 4) * 0.16)) * fangBoost;
       tooth.position.set(
-        Math.sin(angle) * 0.055,
-        0.003 + Math.abs(i) * 0.0016,
-        0.076 - (1 - Math.cos(angle)) * 0.026
+        Math.sin(angle) * 0.052,
+        0.003 + Math.abs(i) * 0.0015,
+        0.073 - (1 - Math.cos(angle)) * 0.025
       );
       lowerTeethGroup.add(tooth);
     }
@@ -980,33 +979,40 @@ export class GreenEntityModel {
       elbow.add(wrist);
 
       const fingers: THREE.Group[] = [];
-      const fingerOffsets = [-0.014, -0.004, 0.006, 0.017];
-      const fingerLengths = [0.072, 0.086, 0.08, 0.058];
+      const fingerOffsets = [-0.017, -0.004, 0.009, 0.02];
+      const fingerLengths = [0.088, 0.106, 0.098, 0.068];
       for (let f = 0; f < 4; f++) {
         const fingerGroup = new THREE.Group();
         const isThumb = f === 3;
         fingerGroup.position.set(
-          isThumb ? side * -0.022 : fingerOffsets[f] * side,
+          isThumb ? side * -0.023 : fingerOffsets[f] * side,
           isThumb ? -0.028 : -0.062,
-          isThumb ? 0.01 : 0
+          isThumb ? 0.011 : 0
         );
-        fingerGroup.rotation.z = isThumb ? side * -0.52 : (f - 1) * side * 0.14;
+        fingerGroup.rotation.z = isThumb ? side * -0.58 : (f - 1) * side * 0.18;
 
         const seg1 = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.0092, fingerLengths[f] * 0.52, 4, 6),
+          new THREE.CapsuleGeometry(0.0086, fingerLengths[f] * 0.52, 4, 6),
           detailSkinMaterial
         );
         seg1.position.set(0, -fingerLengths[f] * 0.25, 0);
-        seg1.rotation.x = 0.06;
+        seg1.rotation.x = 0.08;
         fingerGroup.add(seg1);
 
         const seg2 = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.0068, fingerLengths[f] * 0.44, 4, 6),
+          new THREE.CapsuleGeometry(0.0066, fingerLengths[f] * 0.45, 4, 6),
           detailSkinMaterial
         );
-        seg2.position.set(0, -fingerLengths[f] * 0.68, 0.006);
-        seg2.rotation.x = 0.14;
+        seg2.position.set(0, -fingerLengths[f] * 0.69, 0.008);
+        seg2.rotation.x = 0.18;
         fingerGroup.add(seg2);
+
+        const tipPad = new THREE.Mesh(
+          new THREE.SphereGeometry(0.0084, 6, 6),
+          detailSkinMaterial
+        );
+        tipPad.position.set(0, -fingerLengths[f] * 0.94, 0.013);
+        fingerGroup.add(tipPad);
 
         wrist.add(fingerGroup);
         fingers.push(fingerGroup);
@@ -1187,38 +1193,38 @@ export class GreenEntityModel {
     }
 
     this.horrorEyeOverlayMat.opacity = m * this.currentOpacity;
-    const showTeeth = m > 0.08;
+    const jawTeethOpen = this.lastJawAmount > 0.14 ? Math.min(1, (this.lastJawAmount - 0.14) / 0.45) : 0;
+    const showTeeth = m > 0.15 && jawTeethOpen > 0.02;
     this.upperTeethGroup.visible = showTeeth;
     this.lowerTeethGroup.visible = showTeeth;
-    const tScaleY = Math.max(0.05, m * 1.62);
-    this.upperTeethGroup.scale.set(1 + m * 0.28, tScaleY, 1 + m * 0.16);
-    this.lowerTeethGroup.scale.set(1 + m * 0.28, tScaleY, 1 + m * 0.16);
+    const tScaleY = Math.max(0.05, m * (0.25 + jawTeethOpen * 1.25));
+    this.upperTeethGroup.scale.set(1 + m * 0.22, tScaleY, 1 + m * 0.12);
+    this.lowerTeethGroup.scale.set(1 + m * 0.22, tScaleY, 1 + m * 0.12);
 
-    // Scowl brows only appear as he becomes terrifying
-    this.scowlBrows.visible = m > 0.15;
-    this.scowlBrows.scale.setScalar(THREE.MathUtils.clamp((m - 0.15) / 0.85, 0.05, 1));
+    // Keep the smooth organic brow dome from the reference alien (no cartoon brow bars)
+    this.scowlBrows.visible = false;
 
-    // Socket rims invisible in GIF alien form (m=0), deep bruised hollow rings at m=1
+    // Socket rims invisible in GIF alien form (m=0), deep hollow black rings at m=1
     for (const rim of this.lidRims) {
       rim.visible = m > 0.12;
     }
 
     this.rig.skinMaterial.color
       .setHex(0xdefca8)
-      .lerp(new THREE.Color(0x7ab43c), m);
+      .lerp(new THREE.Color(0x86bc4b), m);
     this.detailSkinMaterial.color.copy(this.rig.skinMaterial.color);
     this.faceMaterial.color
       .setHex(0xe4ffae)
-      .lerp(new THREE.Color(0x80ba40), m);
+      .lerp(new THREE.Color(0x8ec351), m);
 
-    this.rig.skinMaterial.roughness = THREE.MathUtils.lerp(0.72, 0.44, m);
+    this.rig.skinMaterial.roughness = THREE.MathUtils.lerp(0.72, 0.56, m);
     this.detailSkinMaterial.roughness = this.rig.skinMaterial.roughness;
-    this.faceMaterial.roughness = THREE.MathUtils.lerp(0.7, 0.42, m);
-    this.rig.skinMaterial.metalness = THREE.MathUtils.lerp(0.01, 0.04, m);
+    this.faceMaterial.roughness = THREE.MathUtils.lerp(0.7, 0.54, m);
+    this.rig.skinMaterial.metalness = THREE.MathUtils.lerp(0.01, 0.03, m);
     this.detailSkinMaterial.metalness = this.rig.skinMaterial.metalness;
     this.faceMaterial.metalness = this.rig.skinMaterial.metalness;
 
-    this.rig.skinMaterial.emissive.setHex(0x345e18).lerp(new THREE.Color(0x040702), m);
+    this.rig.skinMaterial.emissive.setHex(0x345e18).lerp(new THREE.Color(0x050803), m);
     this.rig.skinMaterial.emissiveIntensity = THREE.MathUtils.lerp(0.36, 0.12, m);
     this.detailSkinMaterial.emissive.copy(this.rig.skinMaterial.emissive);
     this.detailSkinMaterial.emissiveIntensity = this.rig.skinMaterial.emissiveIntensity;
@@ -1227,13 +1233,13 @@ export class GreenEntityModel {
 
     this.darkSocketMat.color
       .setHex(0x4c7c28)
-      .lerp(new THREE.Color(0x070404), m);
+      .lerp(new THREE.Color(0x040504), m);
     this.darkSocketMat.opacity = m * this.currentOpacity;
 
     if (this.quality !== 'low') {
-      this.rig.skinMaterial.bumpScale = 0.002 + m * 0.038;
+      this.rig.skinMaterial.bumpScale = 0.002 + m * 0.05;
       this.detailSkinMaterial.bumpScale = this.rig.skinMaterial.bumpScale;
-      this.faceMaterial.bumpScale = 0.002 + m * 0.042;
+      this.faceMaterial.bumpScale = 0.002 + m * 0.054;
     }
 
     this.setJawOpen(this.lastJawAmount);
@@ -1330,6 +1336,7 @@ export class GreenEntityModel {
     this.lastJawAmount = clamped;
     const m = this.horrorMorph;
     const openFactor = Math.max(0, (clamped - 0.15) / 0.85);
+    const jawTeethOpen = clamped > 0.14 ? Math.min(1, (clamped - 0.14) / 0.45) : 0;
 
     this.rig.jawPivot.rotation.x = clamped * (0.68 + m * 0.46);
     this.rig.jawPivot.position.y = THREE.MathUtils.lerp(
@@ -1338,15 +1345,24 @@ export class GreenEntityModel {
       m
     );
     this.rig.jawPivot.scale.set(
-      1 + m * openFactor * 0.36,
-      1 + m * openFactor * 0.55,
-      1 + m * openFactor * 0.26
+      1 + m * openFactor * 0.34,
+      1 + m * openFactor * 0.52,
+      1 + m * openFactor * 0.24
     );
     this.innerMouthBackdrop.scale.set(
-      0.74 + clamped * 0.14 + m * openFactor * 0.36,
-      0.34 + clamped * 0.42 + m * openFactor * 0.62,
-      0.52 + m * openFactor * 0.26
+      0.84 + m * 0.08 + clamped * 0.14 + m * openFactor * 0.32,
+      0.38 + m * 0.12 + clamped * 0.42 + m * openFactor * 0.58,
+      0.42 + m * openFactor * 0.12
     );
+
+    const showTeeth = m > 0.15 && jawTeethOpen > 0.02;
+    this.upperTeethGroup.visible = showTeeth;
+    this.lowerTeethGroup.visible = showTeeth;
+    if (showTeeth) {
+      const tScaleY = Math.max(0.05, m * (0.25 + jawTeethOpen * 1.25));
+      this.upperTeethGroup.scale.set(1 + m * 0.22, tScaleY, 1 + m * 0.12);
+      this.lowerTeethGroup.scale.set(1 + m * 0.22, tScaleY, 1 + m * 0.12);
+    }
 
     this.rig.browPivot.position.y = 0.16 - clamped * 0.012 - m * 0.008;
     this.rig.browPivot.rotation.x = clamped * 0.22 + m * 0.16;

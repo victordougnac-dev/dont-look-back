@@ -8,6 +8,8 @@ import danceSheet0Url from '../assets/dance_sheet_0.webp';
 import danceSheet1Url from '../assets/dance_sheet_1.webp';
 import danceSheet2Url from '../assets/dance_sheet_2.webp';
 import danceSheet3Url from '../assets/dance_sheet_3.webp';
+import casePhotoUrl from '../assets/case_photo.webp';
+import casePhotoScaryUrl from '../assets/case_photo_scary.webp';
 
 export class IntroSequence {
   readonly scene: THREE.Scene;
@@ -23,6 +25,9 @@ export class IntroSequence {
   private gifElapsed = 0;
   private blackEl: HTMLDivElement;
   private flashEl: HTMLDivElement;
+  private caseBgEl: HTMLDivElement;
+  private casePhotoBaseEl: HTMLImageElement;
+  private casePhotoScaryEl: HTMLImageElement;
   private titleEl: HTMLDivElement;
   private briefingEl: HTMLDivElement;
   private skipEl: HTMLDivElement | null = null;
@@ -185,47 +190,10 @@ export class IntroSequence {
     this.animator.setDanceTempo(1.0);
     this.animator.setDanceRange(0);
 
-    const makeCreepyWord = (word: string, extraClass = '') => {
-      const chars = word
-        .split('')
-        .map((ch, i) => {
-          const seed = word.charCodeAt(i) * 17 + i * 11;
-          const dy = (((seed % 9) - 4) * 2.4).toFixed(1);
-          const rot = (((seed % 11) - 5) * 1.75).toFixed(2);
-          const sy = (0.86 + (seed % 6) * 0.08).toFixed(2);
-          const op = (0.96 + (seed % 2) * 0.04).toFixed(2);
-          const hasDrip = seed % 2 === 0 || ch === '?' || ch === 'H' || ch === 'M' || ch === 'T';
-          const dripH = 26 + (seed % 40);
-          const dripLeft = 18 + (seed % 54);
-          const dripDelay = ((seed % 11) * 0.14).toFixed(2);
-          const hasSecondDrip = seed % 4 === 0 || ch === '?';
-          const drip2H = 16 + ((seed * 3) % 28);
-          const drip2Left = 62 - (seed % 32);
-          const dripHtml = hasDrip
-            ? `<span class="t-drip" style="left:${dripLeft}%;--drip-h:${dripH}px;--drip-delay:${dripDelay}s"></span>` +
-              `<span class="t-drop" style="left:${dripLeft}%;--drip-h:${dripH}px;--drip-delay:${dripDelay}s"></span>` +
-              (hasSecondDrip
-                ? `<span class="t-drip t-drip-thin" style="left:${drip2Left}%;--drip-h:${drip2H}px;--drip-delay:${(Number(dripDelay) + 0.55).toFixed(2)}s"></span>`
-                : '')
-            : '';
-          return `<span class="t-ch" style="--dy:${dy}px;--rot:${rot}deg;--sy:${sy};--op:${op}"><span class="t-glyph">${ch}</span>${dripHtml}</span>`;
-        })
-        .join('');
-      return `<span class="t-word ${extraClass}">${chars}</span>`;
-    };
-
-    // Overlay layers: old-painting GIF stage, black curtain, sharp light flash, haunted-house title
+    // Overlay layers: old-painting GIF stage, black curtain, faint detective case photo, strict title
     this.overlay = document.createElement('div');
     this.overlay.className = 'intro-overlay';
     this.overlay.innerHTML = `
-      <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
-        <defs>
-          <filter id="dlb-horror-erode" x="-15%" y="-30%" width="130%" height="175%">
-            <feTurbulence type="fractalNoise" baseFrequency="0.036 0.11" numOctaves="2" seed="17" result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.9" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-      </svg>
       <div class="intro-painting-stage" id="intro-painting-stage">
         <div class="intro-painting-box">
           <canvas id="intro-gif-canvas" class="intro-painting-canvas" width="864" height="486"></canvas>
@@ -235,12 +203,14 @@ export class IntroSequence {
       </div>
       <div class="intro-black" id="intro-black"></div>
       <div class="intro-flash" id="intro-flash"></div>
+      <div class="intro-case-bg" id="intro-case-bg" aria-hidden="true">
+        <img class="intro-case-img intro-case-img-base" id="intro-case-base" src="${casePhotoUrl}" alt="" decoding="async" />
+        <img class="intro-case-img intro-case-img-scary" id="intro-case-scary" src="${casePhotoScaryUrl}" alt="" decoding="async" />
+        <div class="intro-case-veil"></div>
+      </div>
       <div class="intro-vignette"></div>
-      <div class="intro-title intro-title-creepy" id="intro-title" aria-hidden="true">
-        ${makeCreepyWord('WHAT', 't-drift-a')}
-        ${makeCreepyWord('HAPPENED', 't-odd t-drift-b')}
-        ${makeCreepyWord('TO', 't-drift-c')}
-        ${makeCreepyWord('HIM?', 't-odd2 t-drift-d')}
+      <div class="intro-title intro-title-casefile" id="intro-title" aria-hidden="true">
+        <span class="casefile-line">WHAT HAPPENED TO HIM?</span>
       </div>
       <div class="intro-briefing" id="intro-briefing"></div>
     `;
@@ -256,6 +226,9 @@ export class IntroSequence {
     }
     this.blackEl = this.overlay.querySelector('#intro-black') as HTMLDivElement;
     this.flashEl = this.overlay.querySelector('#intro-flash') as HTMLDivElement;
+    this.caseBgEl = this.overlay.querySelector('#intro-case-bg') as HTMLDivElement;
+    this.casePhotoBaseEl = this.overlay.querySelector('#intro-case-base') as HTMLImageElement;
+    this.casePhotoScaryEl = this.overlay.querySelector('#intro-case-scary') as HTMLImageElement;
     this.titleEl = this.overlay.querySelector('#intro-title') as HTMLDivElement;
     this.briefingEl = this.overlay.querySelector('#intro-briefing') as HTMLDivElement;
     this.renderBriefingSlide();
@@ -577,13 +550,14 @@ export class IntroSequence {
       this.gifCanvas.style.transform = `scale(${scale.toFixed(4)})`;
       this.gifCanvas.style.filter = `sepia(${sepiaAmt.toFixed(3)}) brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(${sat.toFixed(3)})`;
     }
-    // PART 2 (9.2 -> 14.2s): Screen goes completely black after GIF -> haunted-house "WHAT HAPPENED TO HIM?" text
+    // PART 2 (9.2 -> 14.2s): Pitch black -> strict unsolved-case "WHAT HAPPENED TO HIM?" over faint escalating horror portrait
     else if (t < 14.2) {
       const p = t - 9.2;
 
       if (!this.triggeredFlashBlackout) {
         this.triggeredFlashBlackout = true;
         this.paintingStageEl.style.opacity = '0';
+        this.caseBgEl.style.opacity = '0';
         this.entityModel.rig.root.visible = false;
         this.audio.playIntroMusicCut();
         this.audio.playBlackoutCut();
@@ -593,21 +567,38 @@ export class IntroSequence {
       this.blackEl.style.opacity = '1';
 
       if (p < 1.2) {
+        this.caseBgEl.style.opacity = '0';
         this.audio.updateIntroAudio('black', dt, 10);
       } else {
         if (!this.triggeredEmptyReturn) {
           this.triggeredEmptyReturn = true;
           this.titleEl.classList.add('visible');
         }
-        const textT = (p - 1.2) / 3.8;
-        const flick =
-          (textT > 0.24 && textT < 0.27) || (textT > 0.68 && textT < 0.71)
-            ? 0.58
+        const textT = THREE.MathUtils.clamp((p - 1.2) / 3.8, 0, 1);
+        const fadeInTitle = textT < 0.12 ? textT / 0.12 : 1;
+        const fadeOut = textT > 0.85 ? (1 - textT) / 0.15 : 1;
+        const env = Math.max(0, Math.min(fadeInTitle, fadeOut));
+        const subtleFlick =
+          (textT > 0.34 && textT < 0.36) || (textT > 0.72 && textT < 0.745)
+            ? 0.82
             : 1.0;
-        const fadeOut = textT > 0.84 ? (1 - textT) / 0.16 : 1;
-        this.titleEl.style.opacity = String(
-          Math.max(0, (textT < 0.08 ? textT / 0.08 : fadeOut) * flick)
-        );
+
+        this.titleEl.style.opacity = String(env * subtleFlick);
+
+        // Faint background photo fades in behind text and turns progressively scarier
+        const scaryP = THREE.MathUtils.clamp((textT - 0.1) / 0.74, 0, 1);
+        const bgOpacity = THREE.MathUtils.lerp(0.18, 0.5, scaryP) * env * subtleFlick;
+        const bgScale = THREE.MathUtils.lerp(0.96, 1.12, textT);
+        const bgBright = THREE.MathUtils.lerp(0.95, 0.84, scaryP);
+        const bgContrast = THREE.MathUtils.lerp(1.08, 1.46, scaryP);
+
+        this.caseBgEl.style.opacity = String(bgOpacity);
+        this.caseBgEl.style.filter = `brightness(${bgBright.toFixed(3)}) contrast(${bgContrast.toFixed(3)})`;
+        this.casePhotoBaseEl.style.transform = `scale(${bgScale.toFixed(4)})`;
+        this.casePhotoBaseEl.style.opacity = String(1 - scaryP * 0.72);
+        this.casePhotoScaryEl.style.transform = `scale(${bgScale.toFixed(4)})`;
+        this.casePhotoScaryEl.style.opacity = String(scaryP);
+
         this.audio.updateIntroAudio('title', dt, 10);
       }
     }
@@ -621,6 +612,7 @@ export class IntroSequence {
           this.triggeredSecondApp = true;
           this.titleEl.style.opacity = '0';
           this.titleEl.classList.remove('visible');
+          this.caseBgEl.style.opacity = '0';
           this.blackEl.style.opacity = '0';
           this.flashEl.style.opacity = '0';
 

@@ -652,6 +652,7 @@ body {
 .intro-vignette {
   position: absolute;
   inset: 0;
+  z-index: 3;
   background: radial-gradient(
     ellipse at center,
     transparent 38%,
@@ -664,18 +665,19 @@ body {
 .intro-title {
   position: absolute;
   inset: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   gap: 0.45em;
   padding: 24px;
-  font-family: 'Impact', 'Arial Narrow', 'Franklin Gothic Medium', sans-serif;
-  font-size: clamp(30px, 5.4vw, 64px);
-  font-weight: 900;
-  letter-spacing: 0.16em;
+  font-family: 'Times New Roman', Georgia, serif;
+  font-size: clamp(22px, 3.2vw, 44px);
+  font-weight: 500;
+  letter-spacing: 0.27em;
   text-transform: uppercase;
-  color: #cbc7b0;
+  color: #e4e7e2;
   opacity: 0;
   pointer-events: none;
   text-align: center;
@@ -814,99 +816,63 @@ body {
     );
 }
 
-.intro-title-creepy {
-  font-family: 'Papyrus', 'Palatino Linotype', 'Book Antiqua', Georgia, fantasy, serif;
-  font-size: clamp(30px, 5.2vw, 66px);
-  font-weight: 900;
-  letter-spacing: 0.13em;
-  gap: 0.36em;
-  color: #ff4840;
-  text-shadow: none;
-  filter: url(#dlb-horror-erode) drop-shadow(0 0 12px rgba(255, 72, 56, 0.75)) drop-shadow(0 0 32px rgba(210, 22, 22, 0.8));
-}
-
-.intro-title-creepy .t-ch {
-  position: relative;
-}
-
-.intro-title-creepy .t-glyph {
-  display: inline-block;
-  background: linear-gradient(180deg, #fff5e6 0%, #ff6355 36%, #e62626 74%, #bf1212 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 0.6px rgba(255, 215, 200, 0.25);
-}
-
-.intro-title-creepy .t-drip {
+.intro-case-bg {
   position: absolute;
-  top: 76%;
-  width: 4px;
-  height: 0px;
-  transform: translateX(-50%);
-  border-radius: 0 0 4px 4px;
-  background: linear-gradient(180deg, #8e0808 0%, #b91414 60%, #4b0202 100%);
-  box-shadow: 0 0 4px rgba(160, 10, 10, 0.7);
-  animation: bloodDripGrow 2.6s cubic-bezier(0.35, 0.05, 0.7, 0.95) infinite;
-  animation-delay: var(--drip-delay, 0s);
-}
-
-.intro-title-creepy .t-drip-thin {
-  width: 2.5px;
-  opacity: 0.88;
-}
-
-.intro-title-creepy .t-drop {
-  position: absolute;
-  top: calc(76% + var(--drip-h, 28px));
-  width: 5px;
-  height: 7px;
-  transform: translateX(-50%) scale(0.4);
-  border-radius: 50% 50% 50% 50% / 65% 65% 40% 40%;
-  background: radial-gradient(circle at 35% 35%, #d62424, #650404);
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
   opacity: 0;
-  animation: bloodDropFall 2.6s ease-in infinite;
-  animation-delay: var(--drip-delay, 0s);
+  overflow: hidden;
 }
 
-@keyframes bloodDripGrow {
-  0% { height: 4px; opacity: 0.95; }
-  58% { height: var(--drip-h, 30px); opacity: 0.95; }
-  85% { height: calc(var(--drip-h, 30px) + 5px); opacity: 0.82; }
-  100% { height: 6px; opacity: 0.45; }
+.intro-case-img {
+  position: absolute;
+  height: min(82vh, 660px);
+  width: auto;
+  max-width: 92vw;
+  object-fit: contain;
+  transform-origin: 48% 36%;
+  user-select: none;
 }
 
-@keyframes bloodDropFall {
-  0%, 48% { transform: translate(-50%, 0px) scale(0.35); opacity: 0; }
-  58% { transform: translate(-50%, 2px) scale(1); opacity: 0.95; }
-  92% { transform: translate(-50%, 48px) scale(0.85); opacity: 0.75; }
-  100% { transform: translate(-50%, 62px) scale(0.5); opacity: 0; }
+.intro-case-img-scary {
+  opacity: 0;
 }
 
-@keyframes creepyDriftA {
-  0%, 100% { transform: translate(0px, 0px) rotate(-0.5deg); }
-  50% { transform: translate(-1px, 1.5px) rotate(0.4deg); }
+.intro-case-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse 48% 54% at 50% 45%,
+    rgba(0, 0, 0, 0.16) 0%,
+    rgba(0, 0, 0, 0.68) 64%,
+    rgba(0, 0, 0, 0.98) 100%
+  );
+  pointer-events: none;
 }
 
-@keyframes creepyDriftB {
-  0%, 100% { transform: translateY(-2px) rotate(-0.9deg) scaleY(1.03); }
-  50% { transform: translateY(1px) rotate(0.6deg) scaleY(0.98); }
+.intro-title-casefile {
+  font-family: 'Times New Roman', Georgia, 'Liberation Serif', serif;
+  font-size: clamp(22px, 3.2vw, 44px);
+  font-weight: 500;
+  letter-spacing: 0.27em;
+  color: #e4e7e2;
+  text-transform: uppercase;
+  line-height: 1.35;
+  text-shadow:
+    0 2px 18px rgba(0, 0, 0, 0.98),
+    0 0 38px rgba(0, 0, 0, 0.96);
+  filter: none;
 }
 
-.intro-title-creepy .t-drift-a {
-  animation: creepyDriftA 3.1s ease-in-out infinite;
-}
-
-.intro-title-creepy .t-drift-b {
-  animation: creepyDriftB 2.7s ease-in-out infinite;
-}
-
-.intro-title-creepy .t-drift-c {
-  animation: creepyDriftA 2.3s ease-in-out infinite reverse;
-}
-
-.intro-title-creepy .t-drift-d {
-  animation: creepyDriftB 2.9s ease-in-out infinite reverse;
+.intro-title-casefile .casefile-line {
+  display: inline-block;
+  border-top: 1px solid rgba(218, 224, 214, 0.18);
+  border-bottom: 1px solid rgba(218, 224, 214, 0.18);
+  padding: 0.34em 0.18em;
 }
 
 /* Full-screen blackout & light flash for Encounter B / C */
