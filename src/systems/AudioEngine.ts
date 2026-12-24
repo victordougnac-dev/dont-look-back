@@ -1325,8 +1325,160 @@ export class AudioEngine {
     src.start(now, 0.2, 1.3);
   }
 
+  private elevatorHumOsc: OscillatorNode | null = null;
+  private elevatorHumGain: GainNode | null = null;
+
+  playElevatorDing(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+    const notes = [880, 659.25];
+    notes.forEach((freq, idx) => {
+      if (!this.ctx || !this.sfxGain) return;
+      const start = now + idx * 0.14;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.linearRampToValueAtTime(0.16, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.65);
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(start);
+      osc.stop(start + 0.68);
+    });
+  }
+
+  playElevatorDoors(opening: boolean): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+    const dur = opening ? 0.6 : 1.35;
+
+    const motor = this.ctx.createOscillator();
+    const mGain = this.ctx.createGain();
+    motor.type = 'sawtooth';
+    motor.frequency.setValueAtTime(opening ? 88 : 96, now);
+    motor.frequency.linearRampToValueAtTime(opening ? 118 : 68, now + dur);
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 280;
+
+    mGain.gain.setValueAtTime(0.001, now);
+    mGain.gain.linearRampToValueAtTime(0.075, now + 0.08);
+    mGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    motor.connect(lp);
+    lp.connect(mGain);
+    mGain.connect(this.sfxGain);
+    motor.start(now);
+    motor.stop(now + dur + 0.03);
+
+    const track = this.ctx.createBufferSource();
+    track.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 640;
+    bp.Q.value = 2.6;
+    const tGain = this.ctx.createGain();
+    tGain.gain.setValueAtTime(0.001, now);
+    tGain.gain.linearRampToValueAtTime(0.055, now + 0.08);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    track.connect(bp);
+    bp.connect(tGain);
+    tGain.connect(this.sfxGain);
+    track.start(now, 0.1, dur + 0.03);
+  }
+
+  playElevatorSlam(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+
+    const thud = this.ctx.createOscillator();
+    const tGain = this.ctx.createGain();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(132, now);
+    thud.frequency.exponentialRampToValueAtTime(30, now + 0.34);
+    tGain.gain.setValueAtTime(0.45, now);
+    tGain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    thud.connect(tGain);
+    tGain.connect(this.sfxGain);
+    thud.start(now);
+    thud.stop(now + 0.4);
+
+    const clang = this.ctx.createOscillator();
+    const cGain = this.ctx.createGain();
+    clang.type = 'triangle';
+    clang.frequency.setValueAtTime(310, now);
+    clang.frequency.exponentialRampToValueAtTime(118, now + 0.24);
+    cGain.gain.setValueAtTime(0.24, now);
+    cGain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    clang.connect(cGain);
+    cGain.connect(this.sfxGain);
+    clang.start(now);
+    clang.stop(now + 0.3);
+
+    const snap = this.ctx.createBufferSource();
+    snap.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 920;
+    bp.Q.value = 1.4;
+    const sGain = this.ctx.createGain();
+    sGain.gain.setValueAtTime(0.28, now);
+    sGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+    snap.connect(bp);
+    bp.connect(sGain);
+    sGain.connect(this.sfxGain);
+    snap.start(now, 0, 0.18);
+  }
+
+  startElevatorRideHum(): void {
+    if (!this.ctx || !this.sfxGain || this.muted || this.elevatorHumOsc) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(54, now);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 155;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.25);
+    osc.connect(lp);
+    lp.connect(gain);
+    gain.connect(this.sfxGain);
+    osc.start(now);
+    this.elevatorHumOsc = osc;
+    this.elevatorHumGain = gain;
+  }
+
+  stopElevatorRideHum(): void {
+    const osc = this.elevatorHumOsc;
+    const gain = this.elevatorHumGain;
+    this.elevatorHumOsc = null;
+    this.elevatorHumGain = null;
+    if (!osc || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    try {
+      if (gain) {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.15);
+      }
+      osc.stop(now + 0.18);
+    } catch {
+      // Already stopped
+    }
+  }
+
   dispose(): void {
     this.stopIntroDanceTrack(true);
+    this.stopElevatorRideHum();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

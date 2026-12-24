@@ -90,11 +90,33 @@ export class GameEngine {
     | 'won'
     | 'jumpscare'
     | 'caught'
+    | 'elevator'
     | 'showcase' = 'menu';
   private showcase: EntityShowcase | null = null;
   private intro: IntroSequence | null = null;
   private wakeTimer = 0;
   private wakeCurtain: HTMLDivElement | null = null;
+
+  // Elevator open -> walk in -> lock inside -> monster corridor ambush -> descend -> arrive state
+  private elevatorPhase:
+    | 'none'
+    | 'door_opening'
+    | 'door_open'
+    | 'closing_ambush'
+    | 'descending'
+    | 'arriving' = 'none';
+  private exitDoorProgress = 0;
+  private arrivalDoorProgress = 1;
+  private elevatorTimer = 0;
+  private elevatorStartYaw = 0;
+  private elevatorStartX = 0;
+  private elevatorStartZ = 0;
+  private elevatorAmbushStartX = 0;
+  private elevatorAmbushShrieked = false;
+  private elevatorDoorsSlammed = false;
+  private elevatorArrivalOpened = false;
+  private elevatorCurtain: HTMLDivElement | null = null;
+  private elevatorLight: THREE.PointLight | null = null;
 
   // Keybind capture UI state (active only in Settings)
   private listeningKeyAction: KeybindAction | null = null;
@@ -720,7 +742,7 @@ export class GameEngine {
     });
   }
 
-  startLevel(levelId: number, wakeFromFloor = false): void {
+  startLevel(levelId: number, wakeFromFloor = false, fromElevator = false): void {
     this.cleanupLevel();
     const def =
       levelId === 0 ? TEST_ROOM : LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
@@ -740,6 +762,15 @@ export class GameEngine {
     this.damageInvulnTimer = 0;
     this.quietAfterDisappearTimer = 0;
     this.manualAnimOverride = null;
+
+    this.elevatorPhase = 'none';
+    this.exitDoorProgress = 0;
+    this.arrivalDoorProgress = fromElevator ? 0 : 1;
+    this.elevatorTimer = 0;
+    this.elevatorArrivalOpened = false;
+    this.currentLevel.setExitDoorOpen(0);
+    this.currentLevel.setExitLockedInside(false);
+    this.currentLevel.setArrivalDoorOpen(fromElevator ? 0 : 1);
 
     this.player.spawn(this.currentLevel.spawnPosition, -Math.PI / 2);
     this.canvas.focus();
@@ -766,10 +797,25 @@ export class GameEngine {
     this.hud.mountInGame(def.name, testSession);
     if (testSession) {
       this.mountTestControlsBar();
-      this.hud.showSubtitle(def.subtitle, 3200);
+      if (!fromElevator) {
+        this.hud.showSubtitle(def.subtitle, 3200);
+      }
     }
 
-    if (wakeFromFloor && !testSession) {
+    if (fromElevator) {
+      this.mode = 'elevator';
+      this.elevatorPhase = 'arriving';
+      this.elevatorTimer = 0;
+      this.player.setEnabled(false);
+      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
+      this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
+      const curtain = document.createElement('div');
+      curtain.className = 'wake-curtain';
+      curtain.style.transition = 'opacity 0.45s ease-out';
+      curtain.style.opacity = '1';
+      this.uiRoot.appendChild(curtain);
+      this.elevatorCurtain = curtain;
+    } else if (wakeFromFloor && !testSession) {
       this.mode = 'waking';
       this.wakeTimer = 0;
       this.player.setEnabled(false);
@@ -1080,7 +1126,7 @@ export class GameEngine {
       this.fusesCollected = this.currentLevel.definition.requiredFuses;
       this.currentLevel.setExitUnlockedVisual(true);
       const dest = this.currentLevel.exitPosition.clone();
-      dest.x -= 1.25;
+      dest.x = this.currentLevel.exitDoorX - 1.15;
       this.player.spawn(dest, -Math.PI / 2);
       this.hud.showSubtitle('DEV: Breakers powered — facing Exit Elevator.', 2000);
     });
@@ -1101,6 +1147,7 @@ export class GameEngine {
   }
 
   private cleanupLevel(): void {
+    this.audio.stopElevatorRideHum();
     if (this.intro) {
       this.intro.dispose();
       this.intro = null;
@@ -1108,6 +1155,15 @@ export class GameEngine {
     if (this.wakeCurtain) {
       this.wakeCurtain.remove();
       this.wakeCurtain = null;
+    }
+    if (this.elevatorCurtain) {
+      this.elevatorCurtain.remove();
+      this.elevatorCurtain = null;
+    }
+    if (this.elevatorLight) {
+      this.scene.remove(this.elevatorLight);
+      this.elevatorLight.dispose();
+      this.elevatorLight = null;
     }
     if (this.jumpscareLight) {
       this.scene.remove(this.jumpscareLight);
@@ -1215,10 +1271,10 @@ export class GameEngine {
     }
 
     const exitDist = Math.hypot(
-      this.currentLevel.exitPosition.x - px,
+      this.currentLevel.exitDoorX - px,
       this.currentLevel.exitPosition.z - pz
     );
-    if (exitDist < 2.3) {
+    if (exitDist < 2.35 && this.elevatorPhase === 'none') {
       return { atExit: true };
     }
 
@@ -1294,7 +1350,12 @@ export class GameEngine {
       }
     } else if (target.atExit) {
       if (this.fusesCollected >= this.currentLevel.definition.requiredFuses) {
-        this.handleLevelWin(false);
+        if (this.elevatorPhase === 'none') {
+          this.elevatorPhase = 'door_opening';
+          this.audio.playElevatorDing();
+          this.audio.playElevatorDoors(true);
+          this.hud.showSubtitle('Elevator open — step inside.', 2400);
+        }
       } else {
         this.hud.showSubtitle(
           `Power offline — ${
@@ -1568,6 +1629,233 @@ export class GameEngine {
     this.startFullScreenJumpscare(undefined, directJumpscare);
   }
 
+  private beginElevatorAmbush(): void {
+    if (!this.currentLevel) return;
+    this.mode = 'elevator';
+    this.elevatorPhase = 'closing_ambush';
+    this.elevatorTimer = 0;
+    this.elevatorDoorsSlammed = false;
+    this.elevatorAmbushShrieked = false;
+    this.exitDoorProgress = 1;
+    this.currentLevel.setExitDoorOpen(1);
+    this.currentLevel.setExitLockedInside(true);
+    this.player.setEnabled(false);
+
+    this.elevatorStartX = this.player.position.x;
+    this.elevatorStartZ = this.player.position.z;
+    this.elevatorStartYaw = this.player.yaw;
+
+    const cabCenterZ = this.currentLevel.exitPosition.z;
+    const origin = new THREE.Vector3(this.currentLevel.exitDoorX - 0.6, 1.4, cabCenterZ);
+    let bestX = this.currentLevel.exitDoorX - 4.2;
+    for (const offset of [10.5, 8.5, 6.8, 5.2, 3.8]) {
+      const candX = this.currentLevel.exitDoorX - offset;
+      const cell = this.currentLevel.worldToGrid(new THREE.Vector3(candX, 0, cabCenterZ));
+      if (!this.currentLevel.isBlockedCell(cell.gx, cell.gz)) {
+        if (this.currentLevel.hasLineOfSight(origin, new THREE.Vector3(candX, 1.4, cabCenterZ))) {
+          bestX = candX;
+          break;
+        }
+      }
+    }
+    this.elevatorAmbushStartX = bestX;
+
+    if (this.elevatorLight) {
+      this.scene.remove(this.elevatorLight);
+      this.elevatorLight.dispose();
+    }
+    this.elevatorLight = new THREE.PointLight(0xd9ebe0, 1.7, 16, 1.5);
+    this.elevatorLight.position.set(this.currentLevel.exitDoorX - 2.4, 2.55, cabCenterZ);
+    this.scene.add(this.elevatorLight);
+
+    if (this.directorHooks) {
+      const ai = this.directorHooks.getAI();
+      ai.isScriptedOverride = true;
+      ai.animator.resetDisappear();
+      ai.model.setHorrorMorph(0.9);
+      ai.model.setOpacity(1);
+      ai.model.rig.root.visible = true;
+      ai.position.set(this.elevatorAmbushStartX, 0, cabCenterZ);
+      ai.yaw = Math.PI / 2;
+      ai.model.rig.root.position.copy(ai.position);
+      ai.model.rig.root.rotation.y = ai.yaw;
+      ai.animator.setState('STARE', false);
+      ai.animator.update(0.016, this.camera.position);
+    }
+
+    this.audio.playAppearanceCue('still');
+    if (this.lastSnapshot && this.flashlight) {
+      this.hud.update(this.lastSnapshot, this.pacing, this.flashlight.getRangeLabel(), null);
+    }
+    this.hud.showSubtitle('Get inside!', 1000);
+  }
+
+  private updateElevatorSequence(dt: number): void {
+    if (!this.currentLevel) return;
+    this.elevatorTimer += dt;
+    const t = this.elevatorTimer;
+    const cabCenterZ = this.currentLevel.exitPosition.z;
+
+    if (this.elevatorPhase === 'closing_ambush') {
+      const settleP = Math.min(1, t / 0.52);
+      const settleEase = 1 - Math.pow(1 - settleP, 3);
+      const targetX = Math.max(this.elevatorStartX, this.currentLevel.exitDoorX + 0.58);
+      this.player.position.x = THREE.MathUtils.lerp(this.elevatorStartX, targetX, settleEase);
+      this.player.position.z = THREE.MathUtils.lerp(this.elevatorStartZ, cabCenterZ, settleEase);
+
+      const targetYaw = Math.PI / 2;
+      const yawDiff = Math.atan2(
+        Math.sin(targetYaw - this.elevatorStartYaw),
+        Math.cos(targetYaw - this.elevatorStartYaw)
+      );
+      this.player.yaw = this.elevatorStartYaw + yawDiff * settleEase;
+      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
+
+      let shakeZ = 0;
+      let shakeX = -0.02 * settleEase;
+      if (t >= 1.82 && t < 2.22) {
+        const amp = (1 - (t - 1.82) / 0.4) * 0.028;
+        shakeZ = Math.sin(t * 58) * amp;
+        shakeX += Math.cos(t * 49) * amp * 0.6;
+      }
+      this.camera.rotation.set(shakeX, this.player.yaw, shakeZ, 'YXZ');
+      this.flashlight?.update(dt, this.camera);
+
+      // Start hydraulic door close shortly after entering
+      if (t >= 0.22 && !this.elevatorDoorsSlammed) {
+        if (t - dt < 0.22) {
+          this.audio.playElevatorDoors(false);
+        }
+        const closeP = Math.min(1, (t - 0.22) / 1.6);
+        this.exitDoorProgress = Math.max(0, 1 - closeP);
+        this.currentLevel.setExitDoorOpen(this.exitDoorProgress);
+      }
+
+      if (t >= 1.82 && !this.elevatorDoorsSlammed) {
+        this.elevatorDoorsSlammed = true;
+        this.exitDoorProgress = 0;
+        this.currentLevel.setExitDoorOpen(0);
+        this.audio.playElevatorSlam();
+      }
+
+      // Update alien standing then charging right up to the closing gap (non-lethal!)
+      if (this.directorHooks) {
+        const ai = this.directorHooks.getAI();
+        if (t < 0.42) {
+          ai.animator.setState('STARE', false);
+          ai.animator.update(dt, this.camera.position);
+        } else if (t < 1.88) {
+          if (t - dt < 0.42) {
+            ai.animator.setState('CHASE', false);
+            ai.animator.setMovementSpeed(16.5);
+            this.audio.playChaseStart();
+            this.audio.playChargeRush();
+          }
+          const runP = Math.min(1, (t - 0.42) / 1.32);
+          const accel = Math.pow(runP, 1.15);
+          const stopX = this.currentLevel.exitDoorX - 0.54;
+          ai.position.x = THREE.MathUtils.lerp(this.elevatorAmbushStartX, stopX, accel);
+          ai.position.z = cabCenterZ;
+          ai.position.y = 0;
+          ai.yaw = Math.PI / 2;
+          ai.model.rig.root.position.copy(ai.position);
+          ai.model.rig.root.rotation.y = ai.yaw;
+          if (runP > 0.78) {
+            ai.animator.setState('JUMPSCARE', false);
+            ai.model.setHorrorMorph(1);
+            if (!this.elevatorAmbushShrieked) {
+              this.elevatorAmbushShrieked = true;
+              this.audio.playIntroJumpShriek();
+            }
+          }
+          ai.animator.update(dt, this.camera.position);
+        } else {
+          ai.model.rig.root.visible = false;
+        }
+      }
+
+      if (this.elevatorLight) {
+        this.elevatorLight.intensity = t > 1.82 ? 0.5 : 1.5 + Math.sin(t * 26) * 0.45;
+      }
+      this.currentLevel.updateLights(dt, this.player.position, t > 0.3 && t < 1.85 ? 0.55 : 0);
+
+      if (t >= 2.25) {
+        this.elevatorPhase = 'descending';
+        this.elevatorTimer = 0;
+        if (this.elevatorLight) {
+          this.scene.remove(this.elevatorLight);
+          this.elevatorLight.dispose();
+          this.elevatorLight = null;
+        }
+        this.audio.startElevatorRideHum();
+        this.hud.showSubtitle('Descending...', 2200);
+        const curtain = document.createElement('div');
+        curtain.className = 'wake-curtain';
+        curtain.style.transition = 'opacity 0.65s ease-in';
+        curtain.style.opacity = '0';
+        this.uiRoot.appendChild(curtain);
+        this.elevatorCurtain = curtain;
+      }
+      return;
+    }
+
+    if (this.elevatorPhase === 'descending') {
+      const vibY = Math.sin(t * 42) * 0.008 + Math.sin(t * 19) * 0.004;
+      const vibZ = Math.cos(t * 31) * 0.0025;
+      this.camera.position.set(this.player.position.x, 1.62 + vibY, this.player.position.z);
+      this.camera.rotation.set(-0.02, this.player.yaw, vibZ, 'YXZ');
+      this.flashlight?.update(dt, this.camera);
+      this.currentLevel.updateLights(dt, this.player.position, 0.15);
+
+      if (t >= 1.65 && this.elevatorCurtain) {
+        this.elevatorCurtain.style.opacity = '1';
+      }
+      if (t >= 2.38) {
+        this.audio.stopElevatorRideHum();
+        const lvlId = this.currentLevel.definition.id;
+        if (lvlId >= 1 && lvlId < LEVELS.length) {
+          if (!this.isTestModeSession) {
+            this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
+          }
+          this.startLevel(lvlId + 1, false, true);
+        } else {
+          this.handleLevelWin(false);
+        }
+      }
+      return;
+    }
+
+    if (this.elevatorPhase === 'arriving') {
+      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
+      this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
+      this.flashlight?.update(dt, this.camera);
+      this.currentLevel.updateLights(dt, this.player.position, 0);
+
+      if (this.elevatorCurtain && t >= 0.05) {
+        this.elevatorCurtain.style.opacity = '0';
+      }
+      if (t >= 0.45 && !this.elevatorArrivalOpened) {
+        this.elevatorArrivalOpened = true;
+        this.audio.playElevatorDing();
+        this.audio.playElevatorDoors(true);
+      }
+      if (t >= 0.45) {
+        this.arrivalDoorProgress = Math.min(1, (t - 0.45) / 0.9);
+        this.currentLevel.setArrivalDoorOpen(this.arrivalDoorProgress);
+      }
+      if (t >= 1.45) {
+        this.elevatorCurtain?.remove();
+        this.elevatorCurtain = null;
+        this.arrivalDoorProgress = 1;
+        this.currentLevel.setArrivalDoorOpen(1);
+        this.elevatorPhase = 'none';
+        this.mode = 'playing';
+        this.player.setEnabled(true);
+        this.hud.showSubtitle(this.currentLevel.definition.subtitle, 3200);
+      }
+    }
+  }
+
   private loop = (): void => {
     this.animId = requestAnimationFrame(this.loop);
     if (this.mode === 'showcase') return;
@@ -1606,6 +1894,12 @@ export class GameEngine {
       return;
     }
 
+    if (this.mode === 'elevator' && this.currentLevel) {
+      this.updateElevatorSequence(dt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
     if (this.mode === 'jumpscare') {
       this.updateFullScreenJumpscare(dt);
       this.renderer.render(this.scene, this.camera);
@@ -1615,6 +1909,22 @@ export class GameEngine {
     if (this.mode === 'playing' && this.currentLevel && this.flashlight) {
       this.player.update(dt, this.camera, this.currentLevel);
       this.flashlight.update(dt, this.camera);
+
+      if (this.elevatorPhase === 'door_opening') {
+        this.exitDoorProgress = Math.min(1, this.exitDoorProgress + dt / 0.85);
+        this.currentLevel.setExitDoorOpen(this.exitDoorProgress);
+        if (this.exitDoorProgress >= 1) {
+          this.elevatorPhase = 'door_open';
+        }
+      }
+      if (
+        (this.elevatorPhase === 'door_opening' || this.elevatorPhase === 'door_open') &&
+        this.player.position.x > this.currentLevel.exitDoorX + 0.22
+      ) {
+        this.beginElevatorAmbush();
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
 
       const gridCell = this.currentLevel.worldToGrid(this.player.position);
       const snapshot: PlayerSnapshot = {
@@ -1730,8 +2040,10 @@ export class GameEngine {
       } else if (target.atExit) {
         prompt =
           this.fusesCollected >= this.currentLevel.definition.requiredFuses
-            ? `[${interactKey}] Board ${this.currentLevel.definition.nextSectorLabel ?? 'Exit Lift'}`
-            : `EXIT LOCKED (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses} Breakers)`;
+            ? `[${interactKey}] Open ${this.currentLevel.definition.nextSectorLabel ?? 'Exit Elevator'}`
+            : `ELEVATOR LOCKED (${this.fusesCollected}/${this.currentLevel.definition.requiredFuses} Breakers)`;
+      } else if (this.elevatorPhase === 'door_opening' || this.elevatorPhase === 'door_open') {
+        prompt = 'Walk inside the elevator';
       }
 
       this.hud.update(snapshot, this.pacing, this.flashlight.getRangeLabel(), prompt);
