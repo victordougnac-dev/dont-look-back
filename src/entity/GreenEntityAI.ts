@@ -71,6 +71,7 @@ export class GreenEntityAI {
   private silentPursuitRevealed = false;
   private fakeEscapeRetreatTarget: THREE.Vector3 | null = null;
   private fakeEscapeFlipped = false;
+  inspectSafeMode = false;
 
   constructor(
     model: GreenEntityModel,
@@ -86,6 +87,26 @@ export class GreenEntityAI {
     const farPoint = this.pickFarPatrolPoint(level.spawnPosition);
     this.position.copy(farPoint);
     this.model.rig.root.position.copy(this.position);
+  }
+
+  setInspectSafeMode(enabled: boolean): void {
+    this.inspectSafeMode = enabled;
+    if (enabled) {
+      this.pendingCornerAmbush = false;
+      this.isStaring = false;
+      this.detectionProgress = 0;
+      this.isScriptedOverride = false;
+      this.model.setHorrorMorph(0);
+      this.model.setOpacity(1);
+      if (
+        this.aiState === 'CHASE' ||
+        this.aiState === 'STALK' ||
+        this.aiState === 'DISAPPEAR'
+      ) {
+        this.aiState = 'PATROL';
+        this.stateTimer = 0;
+      }
+    }
   }
 
   private pickFarPatrolPoint(avoidPos: THREE.Vector3): THREE.Vector3 {
@@ -127,6 +148,7 @@ export class GreenEntityAI {
   }
 
   startChase(style?: ChaseStyle, playerPos?: THREE.Vector3): void {
+    if (this.inspectSafeMode) return;
     this.chaseStyle = style ?? this.pickChaseStyle();
     this.silentPursuitRevealed = this.chaseStyle !== 'SILENT_PURSUIT';
     this.fakeEscapeFlipped = false;
@@ -165,6 +187,12 @@ export class GreenEntityAI {
   }
 
   setState(next: EntityAIState): void {
+    if (
+      this.inspectSafeMode &&
+      (next === 'CHASE' || next === 'STALK' || next === 'DISAPPEAR')
+    ) {
+      next = 'PATROL';
+    }
     if (this.aiState === next) return;
     const prev = this.aiState;
     this.aiState = next;
@@ -583,6 +611,27 @@ export class GreenEntityAI {
       this.updateLookBackDetection(dt, player, distToPlayer);
       if (this.animator.getState() === 'STARE' && !this.manualStareNeckControl) {
         this.updateNeckStareAngle(player.position);
+      }
+      this.model.rig.root.position.copy(this.position);
+      this.model.rig.root.rotation.y = this.yaw;
+      this.animator.update(dt, cameraPos);
+      return { caughtPlayer: false, distanceToPlayer: distToPlayer };
+    }
+
+    if (this.inspectSafeMode) {
+      this.pendingCornerAmbush = false;
+      this.isStaring = false;
+      this.detectionProgress = 0;
+      this.hasLineOfSightToPlayer = false;
+      this.aiState = 'PATROL';
+      this.animator.setState('SNEAK');
+      const waypoints =
+        this.level.patrolPoints.length > 0
+          ? this.level.patrolPoints
+          : [this.level.exitPosition];
+      const target = waypoints[this.patrolIndex % waypoints.length];
+      if (this.moveToward(target, this.tuning.patrolSpeed, dt)) {
+        this.patrolIndex = (this.patrolIndex + 1) % waypoints.length;
       }
       this.model.rig.root.position.copy(this.position);
       this.model.rig.root.rotation.y = this.yaw;

@@ -62,6 +62,7 @@ export class ScareDirector {
   private pendingCloseCornerPeek = false;
   private closeCornerPeekDelay = 0;
   private lastDarknessState = false;
+  private inspectSafeMode = false;
 
   constructor(
     ai: GreenEntityAI,
@@ -80,6 +81,21 @@ export class ScareDirector {
     this.scareCooldown =
       Math.max(7, minScareCooldown * 0.65) +
       Math.random() * Math.max(4, (maxScareCooldown - minScareCooldown) * 0.45);
+  }
+
+  setInspectSafeMode(enabled: boolean): void {
+    this.inspectSafeMode = enabled;
+    this.ai.setInspectSafeMode(enabled);
+    if (enabled) {
+      this.cleanupScareState();
+      this.pendingCloseCornerPeek = false;
+      this.ai.pendingCornerAmbush = false;
+      this.pacing = 'EXPLORATION';
+    }
+  }
+
+  isInspectSafeMode(): boolean {
+    return this.inspectSafeMode;
   }
 
   getStressSnapshot(): StressSnapshot {
@@ -122,6 +138,23 @@ export class ScareDirector {
     caughtPlayer: boolean;
     directJumpscare: boolean;
   } {
+    if (this.inspectSafeMode) {
+      if (this.activeScare) {
+        this.cleanupScareState();
+      }
+      this.pendingCloseCornerPeek = false;
+      this.ai.pendingCornerAmbush = false;
+      const aiRes = this.ai.update(dt, player, camera.position);
+      this.pacing = 'EXPLORATION';
+      return {
+        pacing: 'EXPLORATION',
+        entityDistance: aiRes.distanceToPlayer,
+        flickerBoost: 0,
+        caughtPlayer: false,
+        directJumpscare: false,
+      };
+    }
+
     const tuning = this.level.definition.tuning;
     this.lastDarknessState = this.isPlayerInDarkness(player, flashlight);
     const stress = this.stressSystem.update(dt, player, this.level, this.lastDarknessState);
@@ -323,6 +356,10 @@ export class ScareDirector {
     player: PlayerSnapshot,
     flashlight: FlashlightSystem
   ): void {
+    if (this.inspectSafeMode) {
+      this.hud.showSubtitle('Inspect Safe Mode: Chases & jumpscares disabled', 1600);
+      return;
+    }
     if (this.activeScare) {
       this.cleanupScareState();
     }
@@ -358,6 +395,10 @@ export class ScareDirector {
     player: PlayerSnapshot,
     flashlight: FlashlightSystem
   ): boolean {
+    if (this.inspectSafeMode) {
+      this.hud.showSubtitle('Inspect Safe Mode: Scares & jumpscares disabled', 1600);
+      return false;
+    }
     if (this.activeScare) {
       this.cleanupScareState();
     }

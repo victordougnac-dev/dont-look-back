@@ -57,6 +57,10 @@ export type DirectorFactory = (
   sharedMemory?: EncounterMemoryState
 ) => ActiveDirectorHooks;
 
+// TEMPORARY TESTING FEATURE: Allows picking any level (1-5) without deaths or jumpscares.
+// Set to false (or remove) once level inspection is finished.
+const TEMP_INSPECT_ENABLED = true;
+
 export class GameEngine {
   private canvas: HTMLCanvasElement;
   private uiRoot: HTMLElement;
@@ -72,6 +76,8 @@ export class GameEngine {
   private quality: GraphicsQuality = 'medium';
   private selectedLevel = 1;
   private isTestModeSession = false;
+  private isInspectSafeMode = false;
+  private inspectSafeInTestMode = TEMP_INSPECT_ENABLED;
   private currentLevel: BuiltLevel | null = null;
   private flashlight: FlashlightSystem | null = null;
   private directorHooks: ActiveDirectorHooks | null = null;
@@ -219,6 +225,7 @@ export class GameEngine {
       typeof window !== 'undefined' && window.location.search.includes('test=1');
     if (options?.startInTestMode || urlTest) {
       this.isTestModeSession = true;
+      this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
       this.startLevel(0);
     } else if (options?.startOnMenu) {
       this.showMainMenu();
@@ -308,7 +315,7 @@ export class GameEngine {
     );
   }
 
-  showMainMenu(tab: 'main' | 'sectors' | 'settings' = 'main'): void {
+  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'inspect' = 'main'): void {
     if (this.keybindCaptureHandler) {
       window.removeEventListener('keydown', this.keybindCaptureHandler, true);
       this.keybindCaptureHandler = null;
@@ -320,6 +327,7 @@ export class GameEngine {
     this.cleanupLevel();
     this.mode = 'menu';
     this.isTestModeSession = false;
+    this.isInspectSafeMode = false;
     this.player.setEnabled(false);
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -358,6 +366,14 @@ export class GameEngine {
                  </button>`
               : ''
           }
+          ${
+            TEMP_INSPECT_ENABLED
+              ? `<button class="horror-btn" id="menu-inspect" style="border-color:rgba(110,210,130,0.45);">
+                   <span>TEMP LEVEL SELECT (NO DEATH)</span>
+                   <span class="horror-btn-sub">INSPECT ANY SECTOR • NO JUMPSCARES</span>
+                 </button>`
+              : ''
+          }
           <button class="horror-btn" id="menu-settings">
             <span>SETTINGS</span>
             <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO</span>
@@ -379,6 +395,26 @@ export class GameEngine {
               ? 'WASD Move • Click / Drag Look • Shift Sprint • E Interact • F Light • R Range'
               : 'Headphones recommended. Lower your lights.'
           }
+        </div>
+      `;
+    } else if (tab === 'inspect' && TEMP_INSPECT_ENABLED) {
+      bodyHtml = `
+        <div class="horror-subcard">
+          <div class="menu-section-label" style="color:#9ee2ad;">TEMPORARY LEVEL SELECT • INSPECT MODE</div>
+          <p class="menu-sub" style="margin:0 0 8px 0;">
+            Pick any sector to explore freely for improvements. Deaths and jumpscares are disabled in this mode.
+          </p>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${LEVELS.map((lvl) => {
+              return `
+                <button class="horror-btn" data-inspect-sector="${lvl.id}">
+                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
+                  <span class="horror-btn-sub">INSPECT • NO DEATH / NO JUMPSCARES</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
         </div>
       `;
     } else if (tab === 'sectors') {
@@ -539,18 +575,24 @@ export class GameEngine {
     this.uiRoot.querySelector('#menu-continue')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
       this.isTestModeSession = false;
+      this.isInspectSafeMode = false;
       this.saveData = SaveSystem.markStartedGame(this.saveData);
       this.startLevel(continueLvl, true);
     });
 
     this.uiRoot.querySelector('#menu-play')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
+      this.isInspectSafeMode = false;
       this.encounterMemory = createEncounterMemory();
       this.startIntro(true);
     });
 
     this.uiRoot.querySelector('#menu-sectors')?.addEventListener('click', () => {
       this.showMainMenu('sectors');
+    });
+
+    this.uiRoot.querySelector('#menu-inspect')?.addEventListener('click', () => {
+      this.showMainMenu('inspect');
     });
 
     this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
@@ -560,11 +602,23 @@ export class GameEngine {
     this.uiRoot.querySelector('#menu-testroom')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
       this.isTestModeSession = true;
+      this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
       this.startLevel(0);
     });
 
     this.uiRoot.querySelector('#menu-back')?.addEventListener('click', () => {
       this.showMainMenu('main');
+    });
+
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-inspect-sector]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!TEMP_INSPECT_ENABLED) return;
+        const lvlId = Number(btn.dataset.inspectSector);
+        this.audio.initOnUserGesture();
+        this.isTestModeSession = false;
+        this.isInspectSafeMode = true;
+        this.startLevel(lvlId, false, false);
+      });
     });
 
     this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-sector]').forEach((btn) => {
@@ -573,6 +627,7 @@ export class GameEngine {
         if (lvlId > this.saveData.highestUnlockedLevel) return;
         this.audio.initOnUserGesture();
         this.isTestModeSession = false;
+        this.isInspectSafeMode = false;
         this.startLevel(lvlId, false);
       });
     });
@@ -746,9 +801,14 @@ export class GameEngine {
       levelId === 0 ? TEST_ROOM : LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
     if (levelId > 0) {
       this.selectedLevel = def.id;
-      if (!this.isTestModeSession) {
+      if (!this.isTestModeSession && !this.isInspectSafeMode) {
         this.saveData = SaveSystem.markStartedGame(this.saveData, def.id);
       }
+    }
+
+    const testSession = this.isTestModeSession || levelId === 0;
+    if (testSession && TEMP_INSPECT_ENABLED) {
+      this.isInspectSafeMode = this.inspectSafeInTestMode;
     }
 
     this.currentLevel = buildLevel(def, this.scene, this.quality);
@@ -782,22 +842,29 @@ export class GameEngine {
         this.hud,
         this.encounterMemory
       );
-      if (levelId === 0 && this.directorHooks) {
-        const ai = this.directorHooks.getAI();
-        ai.position.copy(this.currentLevel.gridToWorld(4, 1, 0));
-        ai.setState('OBSERVE');
+      if (this.directorHooks) {
+        this.directorHooks.getDirector().setInspectSafeMode(this.isInspectSafeMode);
+        if (levelId === 0) {
+          const ai = this.directorHooks.getAI();
+          ai.position.copy(this.currentLevel.gridToWorld(4, 1, 0));
+          ai.setState('OBSERVE');
+        }
       }
     }
 
-    const testSession = this.isTestModeSession || levelId === 0;
     this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
     this.hud.setRadarLevel(this.currentLevel);
-    this.hud.mountInGame(def.name, testSession);
+    this.hud.mountInGame(def.name, testSession, this.isInspectSafeMode);
     if (testSession) {
       this.mountTestControlsBar();
       if (!fromElevator) {
         this.hud.showSubtitle(def.subtitle, 3200);
       }
+    } else if (this.isInspectSafeMode && !fromElevator) {
+      this.hud.showSubtitle(
+        `TEMP INSPECT MODE — ${def.name} (No death / No jumpscares)`,
+        3400
+      );
     }
 
     if (fromElevator) {
@@ -929,6 +996,15 @@ export class GameEngine {
           <button class="btn" id="tm-refill" style="flex:1; padding:4px 5px; font-size:10px;">Refill 100%</button>
           <button class="btn" id="tm-menu" style="flex:1; padding:4px 5px; font-size:10px;">MENU</button>
         </div>
+        ${
+          TEMP_INSPECT_ENABLED
+            ? `<div style="display:flex; gap:4px;">
+          <button class="btn ${this.inspectSafeInTestMode ? 'active' : ''}" id="tm-inspect-safe" style="flex:1; padding:4px 5px; font-size:10px; border-color:rgba(110,210,130,0.48);">Temp Inspect (No Death/Scare): ${
+                this.inspectSafeInTestMode ? 'ON' : 'OFF'
+              }</button>
+        </div>`
+            : ''
+        }
         <div style="display:flex; gap:4px;">
           <button class="btn" id="tm-warp-stairs" style="flex:1; padding:4px 5px; font-size:10px;">Stairs Down</button>
           <button class="btn" id="tm-warp-exit" style="flex:1; padding:4px 5px; font-size:10px;">Power &amp; Exit</button>
@@ -1126,6 +1202,30 @@ export class GameEngine {
     panel.querySelector('#tm-menu')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.showMainMenu();
+    });
+
+    const inspectBtn = panel.querySelector('#tm-inspect-safe') as HTMLButtonElement | null;
+    inspectBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.inspectSafeInTestMode = !this.inspectSafeInTestMode;
+      this.isInspectSafeMode = this.inspectSafeInTestMode;
+      inspectBtn.classList.toggle('active', this.isInspectSafeMode);
+      inspectBtn.textContent = `Temp Inspect (No Death/Scare): ${
+        this.isInspectSafeMode ? 'ON' : 'OFF'
+      }`;
+      this.directorHooks?.getDirector().setInspectSafeMode(this.isInspectSafeMode);
+      if (this.currentLevel) {
+        const badge = this.uiRoot.querySelector('#hud-inspect-badge') as HTMLElement | null;
+        if (badge) {
+          badge.style.display = this.isInspectSafeMode ? 'inline-block' : 'none';
+        }
+      }
+      this.hud.showSubtitle(
+        this.isInspectSafeMode
+          ? 'Temp Inspect ON: Deaths and jumpscares disabled'
+          : 'Temp Inspect OFF: Normal chases and jumpscares active',
+        1800
+      );
     });
 
     panel.querySelector('#tm-warp-stairs')?.addEventListener('click', (e) => {
@@ -1407,7 +1507,7 @@ export class GameEngine {
     this.player.setEnabled(false);
 
     const lvlId = this.currentLevel?.definition.id ?? this.selectedLevel;
-    if (!this.isTestModeSession && lvlId > 0) {
+    if (!this.isTestModeSession && !this.isInspectSafeMode && lvlId > 0) {
       this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
     }
 
@@ -1470,6 +1570,10 @@ export class GameEngine {
   }
 
   private startFullScreenJumpscare(forcedVariant?: number, fromCharge = false): void {
+    if (this.isInspectSafeMode) {
+      this.hud.showSubtitle('Inspect Safe Mode: Jumpscare disabled', 1400);
+      return;
+    }
     if (!this.directorHooks || this.mode === 'jumpscare' || this.mode === 'caught') return;
     this.mode = 'jumpscare';
     this.jumpscareTimer = 0;
@@ -1662,6 +1766,7 @@ export class GameEngine {
   }
 
   private handleCaught(directJumpscare = false): void {
+    if (this.isInspectSafeMode) return;
     this.damageInvulnTimer = 2.6;
     this.player.health = 0;
     this.startFullScreenJumpscare(undefined, directJumpscare);
@@ -1711,20 +1816,26 @@ export class GameEngine {
 
     if (this.directorHooks) {
       const ai = this.directorHooks.getAI();
-      ai.isScriptedOverride = true;
-      ai.animator.resetDisappear();
-      ai.model.setHorrorMorph(0.9);
-      ai.model.setOpacity(1);
-      ai.model.rig.root.visible = true;
-      ai.position.set(this.elevatorAmbushStartX, exitY, cabCenterZ);
-      ai.yaw = Math.PI / 2;
-      ai.model.rig.root.position.copy(ai.position);
-      ai.model.rig.root.rotation.y = ai.yaw;
-      ai.animator.setState('STARE', false);
-      ai.animator.update(0.016, this.camera.position);
+      if (this.isInspectSafeMode) {
+        ai.model.rig.root.visible = false;
+      } else {
+        ai.isScriptedOverride = true;
+        ai.animator.resetDisappear();
+        ai.model.setHorrorMorph(0.9);
+        ai.model.setOpacity(1);
+        ai.model.rig.root.visible = true;
+        ai.position.set(this.elevatorAmbushStartX, exitY, cabCenterZ);
+        ai.yaw = Math.PI / 2;
+        ai.model.rig.root.position.copy(ai.position);
+        ai.model.rig.root.rotation.y = ai.yaw;
+        ai.animator.setState('STARE', false);
+        ai.animator.update(0.016, this.camera.position);
+      }
     }
 
-    this.audio.playAppearanceCue('still');
+    if (!this.isInspectSafeMode) {
+      this.audio.playAppearanceCue('still');
+    }
     if (this.lastSnapshot && this.flashlight) {
       this.hud.update(this.lastSnapshot, this.pacing, this.flashlight.getRangeLabel(), null);
     }
@@ -1794,10 +1905,12 @@ export class GameEngine {
         this.audio.playElevatorSlam();
       }
 
-      // Update alien standing then charging right up to the closing gap (non-lethal!)
+      // Update alien standing then charging right up to the closing gap (skipped in Inspect Safe Mode)
       if (this.directorHooks) {
         const ai = this.directorHooks.getAI();
-        if (t < 0.42) {
+        if (this.isInspectSafeMode) {
+          ai.model.rig.root.visible = false;
+        } else if (t < 0.42) {
           ai.animator.setState('STARE', false);
           ai.animator.update(dt, this.camera.position);
         } else if (t < 1.88) {
@@ -1871,7 +1984,7 @@ export class GameEngine {
         this.audio.stopElevatorRideHum();
         const lvlId = this.currentLevel.definition.id;
         if (lvlId >= 1 && lvlId < LEVELS.length) {
-          if (!this.isTestModeSession) {
+          if (!this.isTestModeSession && !this.isInspectSafeMode) {
             this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
           }
           this.startLevel(lvlId + 1, false, true);
@@ -2073,12 +2186,14 @@ export class GameEngine {
         isStaring
       );
 
-      if (directJumpscare) {
-        this.handleCaught(true);
-      } else if (this.damageInvulnTimer > 0) {
-        this.damageInvulnTimer -= dt;
-      } else if (caught) {
-        this.handleCaught(true);
+      if (!this.isInspectSafeMode) {
+        if (directJumpscare) {
+          this.handleCaught(true);
+        } else if (this.damageInvulnTimer > 0) {
+          this.damageInvulnTimer -= dt;
+        } else if (caught) {
+          this.handleCaught(true);
+        }
       }
 
       const interactKey = formatKeyCode(this.saveData.keybinds.interact);
