@@ -77,6 +77,7 @@ export class GameEngine {
   private selectedLevel = 1;
   private isTestModeSession = false;
   private isInspectSafeMode = false;
+  private isElevatorPreviewMode = false;
   private inspectSafeInTestMode = TEMP_INSPECT_ENABLED;
   private currentLevel: BuiltLevel | null = null;
   private flashlight: FlashlightSystem | null = null;
@@ -334,7 +335,7 @@ export class GameEngine {
     );
   }
 
-  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'inspect' = 'main'): void {
+  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'inspect' | 'elevator_test' = 'main'): void {
     if (this.keybindCaptureHandler) {
       window.removeEventListener('keydown', this.keybindCaptureHandler, true);
       this.keybindCaptureHandler = null;
@@ -347,6 +348,7 @@ export class GameEngine {
     this.mode = 'menu';
     this.isTestModeSession = false;
     this.isInspectSafeMode = false;
+    this.isElevatorPreviewMode = false;
     this.player.setEnabled(false);
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -390,6 +392,10 @@ export class GameEngine {
               ? `<button class="horror-btn" id="menu-inspect" style="border-color:rgba(110,210,130,0.45);">
                    <span>TEMP LEVEL SELECT (NO DEATH)</span>
                    <span class="horror-btn-sub">INSPECT ANY SECTOR • NO JUMPSCARES</span>
+                 </button>
+                 <button class="horror-btn" id="menu-elevator-test" style="border-color:rgba(130,195,235,0.48);">
+                   <span>TEMP ELEVATOR TEST (IMMORTAL)</span>
+                   <span class="horror-btn-sub">ALL QUESTS DONE • SPAWN AT EXIT LIFT</span>
                  </button>`
               : ''
           }
@@ -429,6 +435,26 @@ export class GameEngine {
                 <button class="horror-btn" data-inspect-sector="${lvl.id}">
                   <span>SECTOR ${lvl.id} — ${lvl.name}</span>
                   <span class="horror-btn-sub">INSPECT • NO DEATH / NO JUMPSCARES</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
+        </div>
+      `;
+    } else if (tab === 'elevator_test' && TEMP_INSPECT_ENABLED) {
+      bodyHtml = `
+        <div class="horror-subcard">
+          <div class="menu-section-label" style="color:#9cd4f5;">TEMP ELEVATOR TEST • IMMORTAL</div>
+          <p class="menu-sub" style="margin:0 0 8px 0;">
+            All quests are already completed. Spawn directly in front of the unlocked exit lift to test how it works.
+          </p>
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            ${LEVELS.map((lvl) => {
+              return `
+                <button class="horror-btn" data-elevator-sector="${lvl.id}">
+                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
+                  <span class="horror-btn-sub">QUESTS DONE • SPAWN AT LIFT</span>
                 </button>
               `;
             }).join('')}
@@ -595,6 +621,7 @@ export class GameEngine {
       this.audio.initOnUserGesture();
       this.isTestModeSession = false;
       this.isInspectSafeMode = false;
+      this.isElevatorPreviewMode = false;
       this.saveData = SaveSystem.markStartedGame(this.saveData);
       this.startLevel(continueLvl, true);
     });
@@ -602,6 +629,7 @@ export class GameEngine {
     this.uiRoot.querySelector('#menu-play')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
       this.isInspectSafeMode = false;
+      this.isElevatorPreviewMode = false;
       this.encounterMemory = createEncounterMemory();
       this.startIntro(true);
     });
@@ -614,6 +642,10 @@ export class GameEngine {
       this.showMainMenu('inspect');
     });
 
+    this.uiRoot.querySelector('#menu-elevator-test')?.addEventListener('click', () => {
+      this.showMainMenu('elevator_test');
+    });
+
     this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
       this.showMainMenu('settings');
     });
@@ -622,6 +654,7 @@ export class GameEngine {
       this.audio.initOnUserGesture();
       this.isTestModeSession = true;
       this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
+      this.isElevatorPreviewMode = false;
       this.startLevel(0);
     });
 
@@ -636,7 +669,20 @@ export class GameEngine {
         this.audio.initOnUserGesture();
         this.isTestModeSession = false;
         this.isInspectSafeMode = true;
+        this.isElevatorPreviewMode = false;
         this.startLevel(lvlId, false, false);
+      });
+    });
+
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-elevator-sector]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!TEMP_INSPECT_ENABLED) return;
+        const lvlId = Number(btn.dataset.elevatorSector);
+        this.audio.initOnUserGesture();
+        this.isTestModeSession = false;
+        this.isInspectSafeMode = true;
+        this.isElevatorPreviewMode = true;
+        this.startLevel(lvlId, false, false, true);
       });
     });
 
@@ -647,6 +693,7 @@ export class GameEngine {
         this.audio.initOnUserGesture();
         this.isTestModeSession = false;
         this.isInspectSafeMode = false;
+        this.isElevatorPreviewMode = false;
         this.startLevel(lvlId, false);
       });
     });
@@ -814,7 +861,12 @@ export class GameEngine {
     });
   }
 
-  startLevel(levelId: number, wakeFromFloor = false, fromElevator = false): void {
+  startLevel(
+    levelId: number,
+    wakeFromFloor = false,
+    fromElevator = false,
+    spawnAtExitElevator = false
+  ): void {
     this.cleanupLevel();
     const def =
       levelId === 0 ? TEST_ROOM : LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
@@ -850,6 +902,19 @@ export class GameEngine {
     this.currentLevel.setArrivalDoorOpen(fromElevator ? 0 : 1);
 
     this.player.spawn(this.currentLevel.spawnPosition, -Math.PI / 2);
+    if (spawnAtExitElevator && !fromElevator) {
+      this.fusesCollected = def.requiredFuses;
+      for (const c of this.currentLevel.collectibles) {
+        if (c.kind === 'fuse' && !c.collected) {
+          c.collected = true;
+          this.currentLevel.setFuseActivatedVisual(c);
+        }
+      }
+      this.currentLevel.setExitUnlockedVisual(true);
+      const exitSpawn = this.currentLevel.exitPosition.clone();
+      exitSpawn.x = this.currentLevel.exitDoorX - 1.15;
+      this.player.spawn(exitSpawn, -Math.PI / 2);
+    }
     this.canvas.focus();
 
     if (this.directorFactory) {
@@ -873,12 +938,21 @@ export class GameEngine {
 
     this.hud.setRadarConfig(this.saveData.radarEnabled, this.saveData.radarSize);
     this.hud.setRadarLevel(this.currentLevel);
-    this.hud.mountInGame(def.name, testSession, this.isInspectSafeMode);
+    const badgeLabel = this.isElevatorPreviewMode
+      ? 'TEMP ELEVATOR TEST • IMMORTAL • QUESTS DONE'
+      : undefined;
+    this.hud.mountInGame(def.name, testSession, this.isInspectSafeMode, badgeLabel);
     if (testSession) {
       this.mountTestControlsBar();
       if (!fromElevator) {
         this.hud.showSubtitle(def.subtitle, 3200);
       }
+    } else if (this.isElevatorPreviewMode && !fromElevator) {
+      const interactKey = formatKeyCode(this.saveData.keybinds.interact);
+      this.hud.showSubtitle(
+        `TEMP ELEVATOR TEST — ${def.name} (Immortal • All quests done — Press [${interactKey}] to open lift)`,
+        3800
+      );
     } else if (this.isInspectSafeMode && !fromElevator) {
       this.hud.showSubtitle(
         `TEMP INSPECT MODE — ${def.name} (No death / No jumpscares)`,
@@ -2056,9 +2130,10 @@ export class GameEngine {
     this.elevatorLight.position.set(this.currentLevel.exitDoorX - 2.4, exitY + 2.55, cabCenterZ);
     this.scene.add(this.elevatorLight);
 
+    const skipElevatorAmbush = this.isInspectSafeMode && !this.isElevatorPreviewMode;
     if (this.directorHooks) {
       const ai = this.directorHooks.getAI();
-      if (this.isInspectSafeMode) {
+      if (skipElevatorAmbush) {
         ai.model.rig.root.visible = false;
       } else {
         ai.isScriptedOverride = true;
@@ -2075,7 +2150,7 @@ export class GameEngine {
       }
     }
 
-    if (!this.isInspectSafeMode) {
+    if (!skipElevatorAmbush) {
       this.audio.playAppearanceCue('still');
     }
     if (this.lastSnapshot && this.flashlight) {
@@ -2147,10 +2222,11 @@ export class GameEngine {
         this.audio.playElevatorSlam();
       }
 
-      // Update alien standing then charging right up to the closing gap (skipped in Inspect Safe Mode)
+      // Update alien standing then charging right up to the closing gap (skipped only in non-elevator Inspect Safe Mode)
       if (this.directorHooks) {
         const ai = this.directorHooks.getAI();
-        if (this.isInspectSafeMode) {
+        const skipElevatorAmbush = this.isInspectSafeMode && !this.isElevatorPreviewMode;
+        if (skipElevatorAmbush) {
           ai.model.rig.root.visible = false;
         } else if (t < 0.42) {
           ai.animator.setState('STARE', false);

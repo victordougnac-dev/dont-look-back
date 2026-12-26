@@ -40,8 +40,14 @@ export class HUD {
     this.radar?.setLevel(level);
   }
 
-  mountInGame(levelName: string, isTestMode = false, isInspectSafeMode = false): void {
+  mountInGame(
+    levelName: string,
+    isTestMode = false,
+    isInspectSafeMode = false,
+    inspectBadgeText?: string
+  ): void {
     this.isTestMode = isTestMode;
+    const badgeLabel = inspectBadgeText ?? 'TEMP INSPECT MODE • NO DEATH / NO JUMPSCARE';
     this.root.innerHTML = `
       <div class="vignette"></div>
       <div class="scare-flash" id="scare-flash"></div>
@@ -53,7 +59,7 @@ export class HUD {
         ${isTestMode ? '<div class="hud-pacing-tag" id="hud-pacing">EXPLORATION</div>' : ''}
         ${
           isInspectSafeMode
-            ? '<div class="hud-inspect-badge" id="hud-inspect-badge">TEMP INSPECT MODE • NO DEATH / NO JUMPSCARE</div>'
+            ? `<div class="hud-inspect-badge" id="hud-inspect-badge">${badgeLabel}</div>`
             : ''
         }
       </div>
