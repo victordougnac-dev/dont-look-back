@@ -213,15 +213,18 @@ export class RadarDisplay {
 
     // Interactive objects & objectives on active floor
     let hasLowerMainObjective = false;
+    let hasUpperMainObjective = false;
     for (const item of this.level.collectibles) {
       if (item.collected) continue;
       const itemFloor = item.floor ?? 0;
       if (itemFloor !== activeFloor) {
         if (
-          itemFloor < activeFloor &&
-          (item.kind === 'fuse' || item.kind === 'keycard' || item.kind === 'secret_console')
+          item.kind === 'fuse' ||
+          item.kind === 'keycard' ||
+          item.kind === 'secret_console'
         ) {
-          hasLowerMainObjective = true;
+          if (itemFloor < activeFloor) hasLowerMainObjective = true;
+          else hasUpperMainObjective = true;
         }
         continue;
       }
@@ -260,25 +263,30 @@ export class RadarDisplay {
       }
     }
 
-    // If on Upper Floor and main objectives/exit remain downstairs, mark nearest stairs down on radar edge
-    if (this.level.floorCount > 1 && activeFloor === 1) {
+    // If on another floor and main objectives/exit remain there, mark nearest staircase portal on radar edge
+    if (this.level.floorCount > 1 && this.level.stairs.length > 0) {
       const exitFloor =
         this.level.exitPosition.y >= this.level.floorElevation * 0.5 ? 1 : 0;
-      const guideLower = hasLowerMainObjective || exitFloor === 0;
-      if (guideLower && this.level.stairs.length > 0) {
+      const guideOther =
+        activeFloor === 1
+          ? hasLowerMainObjective || exitFloor === 0
+          : hasUpperMainObjective;
+      if (guideOther) {
         let nearest = this.level.stairs[0];
         let bestD = Infinity;
         for (const st of this.level.stairs) {
-          const tx = st.topCell.gx * cellSize;
-          const tz = st.topCell.gz * cellSize;
+          const portal = activeFloor === 1 ? st.topCell : st.bottomCell;
+          const tx = portal.gx * cellSize;
+          const tz = portal.gz * cellSize;
           const d = (tx - playerX) ** 2 + (tz - playerZ) ** 2;
           if (d < bestD) {
             bestD = d;
             nearest = st;
           }
         }
-        const sx = originX + (nearest.topCell.gx + 0.5) * c;
-        const sy = originY + (nearest.topCell.gz + 0.5) * c;
+        const targetPortal = activeFloor === 1 ? nearest.topCell : nearest.bottomCell;
+        const sx = originX + (targetPortal.gx + 0.5) * c;
+        const sy = originY + (targetPortal.gz + 0.5) * c;
         if (sx < 4 || sx > px - 4 || sy < 4 || sy > px - 4) {
           const ang = Math.atan2(sy - half, sx - half);
           const edgeR = half - 5;

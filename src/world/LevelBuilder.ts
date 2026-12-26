@@ -200,6 +200,14 @@ export function buildLevel(
   const isStairCell = (gx: number, gz: number): StairFlightRuntime | null =>
     stairCellMap.get(`${gx},${gz}`) ?? null;
 
+  const isStairPortalCell = (gx: number, gz: number, floor: number): StairFlightRuntime | null => {
+    for (const st of stairs) {
+      if (floor === 1 && st.topCell.gx === gx && st.topCell.gz === gz) return st;
+      if (floor === 0 && st.bottomCell.gx === gx && st.bottomCell.gz === gz) return st;
+    }
+    return null;
+  };
+
   const getStairAtWorld = (x: number, z: number): StairFlightRuntime | null => {
     for (const st of stairs) {
       if (x >= st.minX && x <= st.maxX && z >= st.minZ && z <= st.maxZ) {
@@ -622,8 +630,8 @@ export function buildLevel(
           });
         }
 
-        // Deterministic wall signs, electrical conduit boxes & scattered papers
-        if (wallFacing && ch === '.') {
+        // Deterministic wall signs, electrical conduit boxes & scattered papers (keep stair portals clear)
+        if (wallFacing && ch === '.' && !isStairPortalCell(gx, gz, floorIdx)) {
           const hash = (gx * 31 + gz * 17 + floorIdx * 11) % 29;
           const wallEdge = new THREE.Vector3(
             worldPos.x + wallFacing.dx * (cellSize * 0.48),
@@ -1061,7 +1069,7 @@ export function buildLevel(
       const yawDown = Math.atan2(st.dx, st.dz);
       sg.rotation.y = yawDown;
 
-      const stairW = cellSize - 0.34;
+      const stairW = cellSize - 0.04;
       const halfSpan = span * 0.5;
       const numSteps = 18;
       const stepRun = span / numSteps;
@@ -1070,7 +1078,7 @@ export function buildLevel(
       for (let i = 0; i < numSteps; i++) {
         const yTop = floorElevation - (i + 1) * stepRise;
         const zCenter = -halfSpan + (i + 0.5) * stepRun;
-        // Solid block below each step down to y=0 (clean, zero gaps underneath)
+        // Solid block below each step down to y=0 (clean, zero gaps underneath or at sides)
         const blockH = Math.max(0.18, yTop);
         const tread = new THREE.Mesh(
           new THREE.BoxGeometry(stairW, blockH, stepRun + 0.03),
@@ -1081,20 +1089,22 @@ export function buildLevel(
 
         // Dark worn nosing lip on each step edge
         const lip = new THREE.Mesh(
-          new THREE.BoxGeometry(stairW + 0.01, 0.038, 0.06),
+          new THREE.BoxGeometry(stairW, 0.038, 0.06),
           stairNosingMat
         );
         lip.position.set(0, yTop + 0.012, zCenter + stepRun * 0.44);
         sg.add(lip);
       }
 
-      // Sloped side stringers & rusted pipe handrails descending down both walls
+      // Sloped side stringers, curbs & handrails tucked neatly along shaft walls
       const slopeLen = Math.hypot(span, floorElevation);
       const slopeAngle = Math.atan2(floorElevation, span);
+      const slabThickness = Math.max(0.24, floorElevation - wallHeight);
+      const shaftCheekGeo = new THREE.BoxGeometry(0.14, slabThickness + 0.16, span + 0.08);
       for (const side of [-1, 1] as const) {
-        const railX = side * (stairW * 0.5 - 0.14);
+        const railX = side * (cellSize * 0.5 - 0.22);
         const railBar = new THREE.Mesh(
-          new THREE.BoxGeometry(0.055, 0.055, slopeLen + 0.25),
+          new THREE.BoxGeometry(0.055, 0.055, slopeLen + 0.2),
           railMat
         );
         railBar.position.set(railX, floorElevation * 0.5 + 0.92, 0);
@@ -1102,7 +1112,7 @@ export function buildLevel(
         sg.add(railBar);
 
         const midBar = new THREE.Mesh(
-          new THREE.BoxGeometry(0.035, 0.035, slopeLen + 0.2),
+          new THREE.BoxGeometry(0.035, 0.035, slopeLen + 0.16),
           railMat
         );
         midBar.position.set(railX, floorElevation * 0.5 + 0.5, 0);
@@ -1123,48 +1133,99 @@ export function buildLevel(
 
         // Wall-edge concrete curb trim along stairwell shaft walls
         const curb = new THREE.Mesh(
-          new THREE.BoxGeometry(0.14, 0.26, slopeLen + 0.2),
+          new THREE.BoxGeometry(0.12, 0.26, slopeLen + 0.18),
           stairNosingMat
         );
-        curb.position.set(side * (cellSize * 0.5 - 0.08), floorElevation * 0.5 + 0.1, 0);
+        curb.position.set(side * (cellSize * 0.5 - 0.07), floorElevation * 0.5 + 0.1, 0);
         curb.rotation.x = slopeAngle;
         sg.add(curb);
+
+        // Seal the full ceiling-to-floor slab gap along BOTH stairwell side walls
+        const shaftCheek = new THREE.Mesh(shaftCheekGeo, wallMats[0]);
+        shaftCheek.position.set(
+          side * (cellSize * 0.5 - 0.05),
+          wallHeight + slabThickness * 0.5,
+          0
+        );
+        sg.add(shaftCheek);
       }
 
-      // Slab fascia beam bridging lower ceiling edge at bottom portal & upper edge at top portal
-      const slabThickness = Math.max(0.18, floorElevation - wallHeight);
+      // Top & Bottom slab seals eliminating any visible gap between lower ceiling & upper floor
+      const topUnderSealH = slabThickness + 0.06;
+      const topUnderSeal = new THREE.Mesh(
+        new THREE.BoxGeometry(cellSize - 0.04, topUnderSealH, 0.16),
+        wallMats[0]
+      );
+      topUnderSeal.position.set(0, floorElevation - 0.01 - topUnderSealH * 0.5, -halfSpan - 0.05);
+      sg.add(topUnderSeal);
+
+      const bottomSlabSeal = new THREE.Mesh(
+        new THREE.BoxGeometry(cellSize - 0.04, slabThickness + 0.08, 0.24),
+        wallMats[0]
+      );
+      bottomSlabSeal.position.set(0, wallHeight + slabThickness * 0.5 - 0.01, halfSpan);
+      sg.add(bottomSlabSeal);
+
       const bottomFascia = new THREE.Mesh(
-        new THREE.BoxGeometry(cellSize, slabThickness + 0.14, 0.22),
+        new THREE.BoxGeometry(cellSize - 0.06, 0.14, 0.08),
         stairNosingMat
       );
-      bottomFascia.position.set(0, wallHeight + slabThickness * 0.5, halfSpan);
+      bottomFascia.position.set(0, wallHeight - 0.02, halfSpan - 0.11);
       sg.add(bottomFascia);
 
-      // Doorway frame + downward warning sign at top landing entrance
-      propBuilder.buildDoorFrame(
-        sg,
-        new THREE.Vector3(0, floorElevation, -halfSpan + 0.08),
-        0,
-        cellSize,
-        wallHeight,
-        false
-      );
-      const stairSignText =
+      // Wide, permanently open Top Entrance (Floor 1) & Bottom Exit (Floor 0) portal arches
+      const jambGeo = new THREE.BoxGeometry(0.16, wallHeight, 0.22);
+      const lintelGeo = new THREE.BoxGeometry(cellSize - 0.06, wallHeight - 2.66, 0.24);
+      const jambX = cellSize * 0.5 - 0.09;
+      for (const [portalY, portalZ] of [
+        [floorElevation, -halfSpan + 0.06],
+        [0, halfSpan - 0.06],
+      ] as const) {
+        const jambL = new THREE.Mesh(jambGeo, railMat);
+        jambL.position.set(-jambX, portalY + wallHeight * 0.5, portalZ);
+        sg.add(jambL);
+
+        const jambR = new THREE.Mesh(jambGeo, railMat);
+        jambR.position.set(jambX, portalY + wallHeight * 0.5, portalZ);
+        sg.add(jambR);
+
+        const lintel = new THREE.Mesh(lintelGeo, railMat);
+        lintel.position.set(0, portalY + 2.66 + (wallHeight - 2.66) * 0.5, portalZ);
+        sg.add(lintel);
+      }
+
+      const topSignText =
         biome === 'poolrooms' ? '▼ LOWER BASIN STAIRS' : '▼ SUB-STAGE FLOOR 00B';
-      const stairSign = new THREE.Mesh(
-        new THREE.BoxGeometry(1.36, 0.28, 0.045),
+      const topSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.42, 0.28, 0.045),
         new THREE.MeshStandardMaterial({
           map: ProceduralTextures.getSignTexture(
-            stairSignText,
+            topSignText,
             biome === 'poolrooms' ? '#122929' : '#261412',
             biome === 'poolrooms' ? '#8de0d6' : '#e6a06c'
           ),
           roughness: 0.65,
         })
       );
-      stairSign.position.set(0, floorElevation + 2.78, -halfSpan + 0.04);
-      stairSign.rotation.y = Math.PI;
-      sg.add(stairSign);
+      topSign.position.set(0, floorElevation + 2.94, -halfSpan - 0.05);
+      topSign.rotation.y = Math.PI;
+      sg.add(topSign);
+
+      const bottomSignText =
+        biome === 'poolrooms' ? '▲ UPPER GALLERY (F2)' : '▲ UPPER BALCONY (F2)';
+      const bottomSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.42, 0.28, 0.045),
+        new THREE.MeshStandardMaterial({
+          map: ProceduralTextures.getSignTexture(
+            bottomSignText,
+            biome === 'poolrooms' ? '#122929' : '#261412',
+            biome === 'poolrooms' ? '#8de0d6' : '#e6a06c'
+          ),
+          roughness: 0.65,
+        })
+      );
+      bottomSign.position.set(0, 2.94, halfSpan + 0.05);
+      sg.add(bottomSign);
 
       // Eerie hanging cables from the double-height ceiling down into the stairwell shaft
       for (const cx of [-0.65, 0.72]) {
@@ -1638,11 +1699,19 @@ export function buildLevel(
   ): void => {
     const activeFloor = floorHint ?? getFloorAtPos(pos);
     const center = worldToGrid(pos, activeFloor);
+    const activeStair = getStairAtWorld(pos.x, pos.z) ?? isStairCell(center.gx, center.gz);
     const half = cellSize / 2;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const gx = center.gx + dx;
         const gz = center.gz + dz;
+        if (
+          activeStair &&
+          ((gx === activeStair.topCell.gx && gz === activeStair.topCell.gz) ||
+            (gx === activeStair.bottomCell.gx && gz === activeStair.bottomCell.gz))
+        ) {
+          continue;
+        }
         if (!isBlockedCell(gx, gz, activeFloor)) continue;
 
         const minX = gx * cellSize - half;

@@ -131,10 +131,22 @@ export class HUD {
   ): void {
     if (!this.batteryBar) return;
 
-    const baseObj =
-      snap.fusesCollected >= snap.fusesRequired
-        ? 'Power Online — Reach Transition Lift'
-        : `Junctions: ${snap.fusesCollected} / ${snap.fusesRequired}`;
+    let baseObj: string;
+    if (snap.fusesCollected >= snap.fusesRequired) {
+      baseObj = 'Power Online — Reach Transition Lift';
+    } else if (this.pendingLevel && this.pendingLevel.floorCount > 1) {
+      let upLeft = 0;
+      let downLeft = 0;
+      for (const item of this.pendingLevel.collectibles) {
+        if (!item.collected && item.kind === 'fuse') {
+          if ((item.floor ?? 0) === 1) upLeft++;
+          else downLeft++;
+        }
+      }
+      baseObj = `Junctions: ${snap.fusesCollected} / ${snap.fusesRequired} (F2: ${upLeft} • F1: ${downLeft})`;
+    } else {
+      baseObj = `Junctions: ${snap.fusesCollected} / ${snap.fusesRequired}`;
+    }
     const extras: string[] = [];
     if (snap.hasKeycard) extras.push('Keycard');
     if (snap.notesFound > 0) extras.push(`Logs: ${snap.notesFound}`);

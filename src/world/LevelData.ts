@@ -95,7 +95,7 @@ export const LEVELS: LevelDefinition[] = [
   {
     id: 2,
     name: 'THE POOLROOMS',
-    subtitle: '2-Floor Ceramic Galleries • Descend the flooded stairs, restore 4 pump breakers & reach The Empty Mall.',
+    subtitle: '2-Floor Ceramic Galleries • Restore 2 breakers upstairs (F2) and 2 downstairs (F1), then reach The Empty Mall.',
     sectorCode: 'SEC-02',
     biome: 'poolrooms',
     nextSectorLabel: 'STAIRS -> EMPTY MALL',
@@ -114,7 +114,7 @@ export const LEVELS: LevelDefinition[] = [
       {
         title: 'Drainage Valve Log',
         category: 'MAINTENANCE',
-        body: 'Level 02 upper galleries drain down two tiled stairwells into the submerged lower basin. Something tall waits below the wet steps.',
+        body: 'Level 02 upper galleries drain down two tiled stairwells into the submerged lower basin. Two breakers sit upstairs (F2) and two downstairs (F1).',
       },
       {
         title: 'Tile Acoustics Note',
@@ -137,13 +137,13 @@ export const LEVELS: LevelDefinition[] = [
       },
       {
         id: 'pool-east-stairs',
-        topCell: { gx: 19, gz: 11 },
+        topCell: { gx: 20, gz: 11 },
         dx: 0,
         dz: 1,
         length: 3,
       },
     ],
-    // Floor 1 (Upper Gallery, 25 x 21)
+    // Floor 1 (Upper Gallery, 25 x 21) — 2 breakers (K)
     upperGrid: [
       '#########################',
       '#S..L....#..N..#..B....K#',
@@ -167,7 +167,7 @@ export const LEVELS: LevelDefinition[] = [
       '#...P...L........L..H...#',
       '#########################',
     ],
-    // Floor 0 (Lower Flooded Basin, 25 x 21)
+    // Floor 0 (Lower Flooded Basin, 25 x 21) — 2 breakers (K)
     grid: [
       '#########################',
       '#...L..WWWW..L..#..N...K#',
@@ -180,14 +180,14 @@ export const LEVELS: LevelDefinition[] = [
       '###.###.##.#####.###.##.#',
       '#...L..WWWW....L..B..W..#',
       '#.####.W##W.###.####.W#.#',
-      '#...W..WWWW..P..#N.#.W..#',
+      '#...W..WWWW..P...N.##W..#',
       '###.#########.#.#.##^##.#',
-      '#B..#..WW..#..#.#.#.^#..#',
-      '#.#.#.W##W.#.##.###.^#.##',
+      '#B..#..WW..#..#.#.##^#..#',
+      '#.#.#.W##W.#.##.####^#.##',
       '#P..L.WWWW.#.....L......#',
       '#.###.####.#.###.######.#',
       '#...#..N...#.....B.W..K.#',
-      '#.#.######.#.#.###.W###.#',
+      '#.###.####.#.#.###.W###.#',
       '#...L......P....L..W...E#',
       '#########################',
     ],
@@ -433,7 +433,7 @@ export const LEVELS: LevelDefinition[] = [
   {
     id: 5,
     name: 'THE LAST DANCE',
-    subtitle: '2-Floor Sub-Stage Theater • Descend the dark backstage stairs, restore 5 breakers for the Surface Lift — or uncover Terminal X.',
+    subtitle: '2-Floor Sub-Stage Theater • Restore 3 breakers upstairs (F2) and 3 downstairs (F1) for the Surface Lift — or uncover Terminal X.',
     sectorCode: 'SEC-05',
     biome: 'finale',
     nextSectorLabel: 'SURFACE LIFT -> OUT',
@@ -447,7 +447,7 @@ export const LEVELS: LevelDefinition[] = [
     wallTint: 0x4b4040,
     floorTint: 0x2d2727,
     ceilingTint: 0x201b1c,
-    requiredFuses: 5,
+    requiredFuses: 6,
     industrialFloor: true,
     loreNotes: [
       {
@@ -468,7 +468,7 @@ export const LEVELS: LevelDefinition[] = [
       {
         title: 'Final Shift Entry',
         category: 'MEMO',
-        body: 'Descend either stairwell to Floor 00B, restore the 5 breakers and ride the lift to daylight. Or shut down the stage forever at Terminal X.',
+        body: 'Restore 3 breakers on the Upper Balcony (F2), descend either stairwell to Floor 00B for the final 3 breakers, and ride the lift to daylight — or shut down the stage forever at Terminal X.',
       },
     ],
     stairs: [
@@ -487,7 +487,7 @@ export const LEVELS: LevelDefinition[] = [
         length: 3,
       },
     ],
-    // Floor 1 (Upper Rehearsal Balcony, 25 x 21)
+    // Floor 1 (Upper Rehearsal Balcony, 25 x 21) — 3 breakers (K)
     upperGrid: [
       '#########################',
       '#S..L....#..N..#..B....K#',
@@ -508,10 +508,10 @@ export const LEVELS: LevelDefinition[] = [
       '#.#.######.#.###.#.####.#',
       '#...P...#..L...#...B....#',
       '#.#.###.#.####.#.######.#',
-      '#...L......H........L...#',
+      '#K..L......H........L...#',
       '#########################',
     ],
-    // Floor 0 (Lower Sub-Stage Floor 00, 25 x 21)
+    // Floor 0 (Lower Sub-Stage Floor 00, 25 x 21) — 3 breakers (K)
     grid: [
       '#########################',
       '#...L....#..G..#..N....K#',
@@ -532,7 +532,7 @@ export const LEVELS: LevelDefinition[] = [
       '#.#.######.#.#.###.#.####',
       '#X#..N..#..P...L...#..K.#',
       '#.#.###.#.########.#.##.#',
-      '#...L...#..K....B..L...E#',
+      '#...L...#.......B..L...E#',
       '#########################',
     ],
     tuning: {
