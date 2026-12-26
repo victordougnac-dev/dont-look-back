@@ -196,7 +196,7 @@ export class GameEngine {
       onInteract: () => this.handleInteract(),
       onCycleFlashlightRange: (dir) => this.handleCycleRange(dir),
       onUseBattery: () => this.handleUseBattery(),
-      onFootstep: (sprinting, crouching) => {
+      onFootstep: (sprinting, crouching, onStairs) => {
         const id = this.currentLevel?.definition.id ?? 1;
         const surface: FootstepSurface =
           id === 1
@@ -208,7 +208,7 @@ export class GameEngine {
             : id === 5
             ? 'metal'
             : 'concrete';
-        this.audio.playFootstep(sprinting, crouching, surface);
+        this.audio.playFootstep(sprinting, crouching, surface, onStairs);
       },
       onPause: () => this.togglePause(),
     });
@@ -805,7 +805,7 @@ export class GameEngine {
       this.elevatorPhase = 'arriving';
       this.elevatorTimer = 0;
       this.player.setEnabled(true);
-      this.camera.position.set(this.player.position.x, 1.62, this.player.position.z);
+      this.camera.position.set(this.player.position.x, this.player.position.y, this.player.position.z);
       this.camera.rotation.set(0, this.player.yaw, 0, 'YXZ');
       const curtain = document.createElement('div');
       curtain.className = 'wake-curtain';
@@ -817,7 +817,11 @@ export class GameEngine {
       this.mode = 'waking';
       this.wakeTimer = 0;
       this.player.setEnabled(false);
-      this.camera.position.set(this.player.position.x, 0.28, this.player.position.z);
+      this.camera.position.set(
+        this.player.position.x,
+        this.currentLevel.spawnPosition.y + 0.28,
+        this.player.position.z
+      );
       this.camera.rotation.set(-0.24, this.player.yaw, 0.26, 'YXZ');
       const curtain = document.createElement('div');
       curtain.className = 'wake-curtain';
@@ -926,6 +930,7 @@ export class GameEngine {
           <button class="btn" id="tm-menu" style="flex:1; padding:4px 5px; font-size:10px;">MENU</button>
         </div>
         <div style="display:flex; gap:4px;">
+          <button class="btn" id="tm-warp-stairs" style="flex:1; padding:4px 5px; font-size:10px;">Stairs Down</button>
           <button class="btn" id="tm-warp-exit" style="flex:1; padding:4px 5px; font-size:10px;">Power &amp; Exit</button>
           <button class="btn" id="tm-warp-x" style="flex:1; padding:4px 5px; font-size:10px;">Secret X</button>
         </div>
@@ -1077,11 +1082,16 @@ export class GameEngine {
           ai.model.setOpacity(1);
           ai.animator.resetDisappear();
           if (!freezeArms) {
+            const playerFloor = this.currentLevel.getFloorFromGroundY(this.player.groundY);
             const pos = this.lastSnapshot.position
               .clone()
               .addScaledVector(this.lastSnapshot.forward, 4.2);
-            pos.y = 0;
-            this.currentLevel.resolveCircleCollision(pos, 0.45);
+            pos.y = this.currentLevel.getGroundHeight(
+              pos.x,
+              pos.z,
+              playerFloor * this.currentLevel.floorElevation
+            );
+            this.currentLevel.resolveCircleCollision(pos, 0.45, playerFloor);
             ai.position.copy(pos);
             if (anim !== 'STARE') {
               ai.yaw = Math.atan2(
@@ -1116,6 +1126,20 @@ export class GameEngine {
     panel.querySelector('#tm-menu')?.addEventListener('click', (e) => {
       e.stopPropagation();
       this.showMainMenu();
+    });
+
+    panel.querySelector('#tm-warp-stairs')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.currentLevel) return;
+      if (this.currentLevel.stairs.length === 0) {
+        this.hud.showSubtitle('No stairs in this sector (switch to L2 POOL or L5 LAST).', 2000);
+        return;
+      }
+      const st = this.currentLevel.stairs[0];
+      const dest = this.currentLevel.cellToWorld(st.topCell);
+      const yawDown = Math.atan2(-st.dx, -st.dz);
+      this.player.spawn(dest, yawDown);
+      this.hud.showSubtitle('DEV: Facing Stairwell Down to Lower Floor.', 2000);
     });
 
     panel.querySelector('#tm-warp-exit')?.addEventListener('click', (e) => {
@@ -1249,10 +1273,12 @@ export class GameEngine {
   } {
     if (!this.currentLevel) return {};
     const px = this.player.position.x;
+    const py = this.player.groundY;
     const pz = this.player.position.z;
 
     for (const c of this.currentLevel.collectibles) {
       if (c.collected) continue;
+      if (Math.abs(c.position.y - py) > 2.2) continue;
       const dist = Math.hypot(c.position.x - px, c.position.z - pz);
       const maxDist = c.kind === 'secret_console' ? 2.5 : 2.1;
       if (dist < maxDist) {
@@ -1262,6 +1288,7 @@ export class GameEngine {
 
     for (const d of this.currentLevel.lockedDoors) {
       if (d.unlocked) continue;
+      if (Math.abs(d.position.y - py) > 2.2) continue;
       const dist = Math.hypot(d.position.x - px, d.position.z - pz);
       if (dist < 2.4) {
         return { lockedDoor: d };
@@ -1272,7 +1299,11 @@ export class GameEngine {
       this.currentLevel.exitDoorX - px,
       this.currentLevel.exitPosition.z - pz
     );
-    if (exitDist < 2.35 && this.elevatorPhase === 'none') {
+    if (
+      Math.abs(this.currentLevel.exitPosition.y - py) < 2.2 &&
+      exitDist < 2.35 &&
+      this.elevatorPhase === 'none'
+    ) {
       return { atExit: true };
     }
 
@@ -1583,10 +1614,11 @@ export class GameEngine {
   }
 
   private finishJumpscareToGameOver(): void {
-    if (this.directorHooks) {
+    if (this.directorHooks && this.currentLevel) {
       const ai = this.directorHooks.getAI();
-      ai.position.y = 0;
-      ai.model.rig.root.position.y = 0;
+      const gY = this.currentLevel.getGroundHeight(ai.position.x, ai.position.z, ai.position.y);
+      ai.position.y = gY;
+      ai.model.rig.root.position.y = gY;
     }
     if (this.jumpscareLight) {
       this.scene.remove(this.jumpscareLight);
@@ -1649,13 +1681,19 @@ export class GameEngine {
     this.player.setEnabled(true);
 
     const cabCenterZ = this.currentLevel.exitPosition.z;
-    const origin = new THREE.Vector3(this.currentLevel.exitDoorX - 0.6, 1.4, cabCenterZ);
+    const exitY = this.currentLevel.exitPosition.y;
+    const origin = new THREE.Vector3(this.currentLevel.exitDoorX - 0.6, exitY + 1.4, cabCenterZ);
     let bestX = this.currentLevel.exitDoorX - 4.2;
     for (const offset of [10.5, 8.5, 6.8, 5.2, 3.8]) {
       const candX = this.currentLevel.exitDoorX - offset;
-      const cell = this.currentLevel.worldToGrid(new THREE.Vector3(candX, 0, cabCenterZ));
-      if (!this.currentLevel.isBlockedCell(cell.gx, cell.gz)) {
-        if (this.currentLevel.hasLineOfSight(origin, new THREE.Vector3(candX, 1.4, cabCenterZ))) {
+      const cell = this.currentLevel.worldToGrid(new THREE.Vector3(candX, exitY, cabCenterZ), 0);
+      if (!this.currentLevel.isBlockedCell(cell.gx, cell.gz, 0)) {
+        if (
+          this.currentLevel.hasLineOfSight(
+            origin,
+            new THREE.Vector3(candX, exitY + 1.4, cabCenterZ)
+          )
+        ) {
           bestX = candX;
           break;
         }
@@ -1668,7 +1706,7 @@ export class GameEngine {
       this.elevatorLight.dispose();
     }
     this.elevatorLight = new THREE.PointLight(0xd9ebe0, 1.7, 16, 1.5);
-    this.elevatorLight.position.set(this.currentLevel.exitDoorX - 2.4, 2.55, cabCenterZ);
+    this.elevatorLight.position.set(this.currentLevel.exitDoorX - 2.4, exitY + 2.55, cabCenterZ);
     this.scene.add(this.elevatorLight);
 
     if (this.directorHooks) {
@@ -1678,7 +1716,7 @@ export class GameEngine {
       ai.model.setHorrorMorph(0.9);
       ai.model.setOpacity(1);
       ai.model.rig.root.visible = true;
-      ai.position.set(this.elevatorAmbushStartX, 0, cabCenterZ);
+      ai.position.set(this.elevatorAmbushStartX, exitY, cabCenterZ);
       ai.yaw = Math.PI / 2;
       ai.model.rig.root.position.copy(ai.position);
       ai.model.rig.root.rotation.y = ai.yaw;
@@ -1698,11 +1736,13 @@ export class GameEngine {
     this.elevatorTimer += dt;
     const t = this.elevatorTimer;
     const cabCenterZ = this.currentLevel.exitPosition.z;
+    const exitY = this.currentLevel.exitPosition.y;
 
     if (this.flashlight) {
       this.player.update(dt, this.camera, this.currentLevel);
       this.flashlight.update(dt, this.camera);
-      const gridCell = this.currentLevel.worldToGrid(this.player.position);
+      const activeFloor = this.currentLevel.getFloorFromGroundY(this.player.groundY);
+      const gridCell = this.currentLevel.worldToGrid(this.player.position, activeFloor);
       const snapshot: PlayerSnapshot = {
         position: this.player.position.clone(),
         yaw: this.player.yaw,
@@ -1721,7 +1761,7 @@ export class GameEngine {
         fusesRequired: this.currentLevel.definition.requiredFuses,
         hasKeycard: this.hasKeycard,
         notesFound: this.notesFound,
-        inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz),
+        inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz, gridCell.floor),
         behaviorSignals: this.player.getBehaviorSignals(),
       };
       this.lastSnapshot = snapshot;
@@ -1772,7 +1812,7 @@ export class GameEngine {
           const stopX = this.currentLevel.exitDoorX - 0.56;
           ai.position.x = THREE.MathUtils.lerp(this.elevatorAmbushStartX, stopX, accel);
           ai.position.z = cabCenterZ;
-          ai.position.y = 0;
+          ai.position.y = exitY;
           ai.yaw = Math.PI / 2;
           ai.model.rig.root.position.copy(ai.position);
           ai.model.rig.root.rotation.y = ai.yaw;
@@ -1891,7 +1931,8 @@ export class GameEngine {
       this.wakeTimer += dt;
       const p = Math.min(1, this.wakeTimer / 2.2);
       const ease = 1 - Math.pow(1 - p, 3);
-      const standY = THREE.MathUtils.lerp(0.28, 1.62, ease);
+      const standY =
+        this.currentLevel.spawnPosition.y + THREE.MathUtils.lerp(0.28, 1.62, ease);
       const pitch = THREE.MathUtils.lerp(-0.24, 0, ease);
       const roll = THREE.MathUtils.lerp(0.26, 0, ease);
       this.camera.position.set(this.player.position.x, standY, this.player.position.z);
@@ -1934,6 +1975,7 @@ export class GameEngine {
       }
       if (
         (this.elevatorPhase === 'door_opening' || this.elevatorPhase === 'door_open') &&
+        Math.abs(this.player.groundY - this.currentLevel.exitPosition.y) < 1.8 &&
         this.player.position.x > this.currentLevel.exitDoorX + 0.22
       ) {
         this.beginElevatorAmbush();
@@ -1941,7 +1983,8 @@ export class GameEngine {
         return;
       }
 
-      const gridCell = this.currentLevel.worldToGrid(this.player.position);
+      const activeFloor = this.currentLevel.getFloorFromGroundY(this.player.groundY);
+      const gridCell = this.currentLevel.worldToGrid(this.player.position, activeFloor);
       const snapshot: PlayerSnapshot = {
         position: this.player.position.clone(),
         yaw: this.player.yaw,
@@ -1960,7 +2003,7 @@ export class GameEngine {
         fusesRequired: this.currentLevel.definition.requiredFuses,
         hasKeycard: this.hasKeycard,
         notesFound: this.notesFound,
-        inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz),
+        inSafeRoom: this.currentLevel.isSafeCell(gridCell.gx, gridCell.gz, gridCell.floor),
         behaviorSignals: this.player.getBehaviorSignals(),
       };
       this.lastSnapshot = snapshot;

@@ -5,6 +5,7 @@ import { DEFAULT_KEYBINDS } from './SaveSystem';
 
 export class PlayerController {
   readonly position = new THREE.Vector3();
+  groundY = 0;
   yaw = 0;
   pitch = 0;
   stamina = 100;
@@ -45,7 +46,7 @@ export class PlayerController {
   private onInteract?: () => void;
   private onCycleFlashlightRange?: (dir: 1 | -1) => void;
   private onUseBattery?: () => void;
-  private onFootstep?: (sprinting: boolean, crouching: boolean) => void;
+  private onFootstep?: (sprinting: boolean, crouching: boolean, onStairs: boolean) => void;
 
   private canvas: HTMLCanvasElement;
   private enabled = false;
@@ -57,7 +58,7 @@ export class PlayerController {
       onInteract?: () => void;
       onCycleFlashlightRange?: (dir: 1 | -1) => void;
       onUseBattery?: () => void;
-      onFootstep?: (sprinting: boolean, crouching: boolean) => void;
+      onFootstep?: (sprinting: boolean, crouching: boolean, onStairs: boolean) => void;
       onPause?: () => void;
       disablePointerLock?: boolean;
       keybinds?: KeybindMap;
@@ -120,7 +121,8 @@ export class PlayerController {
   }
 
   spawn(pos: THREE.Vector3, yaw = 0): void {
-    this.position.set(pos.x, 1.62, pos.z);
+    this.groundY = pos.y;
+    this.position.set(pos.x, this.groundY + 1.62, pos.z);
     this.yaw = yaw;
     this.pitch = 0;
     this.stamina = 100;
@@ -415,8 +417,13 @@ export class PlayerController {
 
       this.position.x += vx;
       this.position.z += vz;
-      level.resolveCircleCollision(this.position, this.radius);
+      const candidateGround = level.getGroundHeight(this.position.x, this.position.z, this.groundY);
+      const activeFloor = level.getFloorFromGroundY(candidateGround);
+      level.resolveCircleCollision(this.position, this.radius, activeFloor);
+      this.groundY = level.getGroundHeight(this.position.x, this.position.z, this.groundY);
       movedDist = Math.hypot(this.position.x - prevX, this.position.z - prevZ);
+    } else {
+      this.groundY = level.getGroundHeight(this.position.x, this.position.z, this.groundY);
     }
 
     // Smooth crouch camera height + subtle head bob
@@ -426,9 +433,11 @@ export class PlayerController {
       targetHeight,
       1 - Math.exp(-10 * dt)
     );
+    this.position.y = this.groundY + this.lockedHeight;
 
     let bobOffset = 0;
     const isActuallyMoving = this.isMoving && movedDist > 0.001;
+    const onStairs = Boolean(level.getStairAtWorld(this.position.x, this.position.z));
     if (isActuallyMoving) {
       const bobRate = this.isSprinting ? 11.5 : this.isCrouching ? 5.5 : 8.0;
       const bobAmp = this.isSprinting ? 0.055 : this.isCrouching ? 0.022 : 0.036;
@@ -438,7 +447,7 @@ export class PlayerController {
       this.stepTimer -= dt;
       if (this.stepTimer <= 0) {
         this.stepTimer = this.isSprinting ? 0.30 : this.isCrouching ? 0.60 : 0.45;
-        this.onFootstep?.(this.isSprinting, this.isCrouching);
+        this.onFootstep?.(this.isSprinting, this.isCrouching, onStairs);
       }
     } else {
       this.stepTimer = 0.06;
@@ -452,7 +461,11 @@ export class PlayerController {
       ? 0.95
       : 0.48;
 
-    camera.position.set(this.position.x, this.lockedHeight + bobOffset, this.position.z);
+    camera.position.set(
+      this.position.x,
+      this.groundY + this.lockedHeight + bobOffset,
+      this.position.z
+    );
     camera.rotation.order = 'YXZ';
     camera.rotation.y = this.yaw;
     camera.rotation.x = this.pitch;

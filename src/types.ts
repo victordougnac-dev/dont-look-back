@@ -87,6 +87,15 @@ export interface LevelEntityTuning {
 export interface CellCoord {
   gx: number;
   gz: number;
+  floor?: number;
+}
+
+export interface StairFlightDef {
+  id: string;
+  topCell: { gx: number; gz: number };
+  dx: -1 | 0 | 1;
+  dz: -1 | 0 | 1;
+  length: number;
 }
 
 export interface ScareSpot {
@@ -102,6 +111,7 @@ export interface CollectibleSpawn {
   id: string;
   kind: 'battery' | 'fuse' | 'keycard' | 'lore' | 'secret_console';
   position: THREE.Vector3;
+  floor?: number;
   collected: boolean;
   mesh?: THREE.Object3D;
   loreTitle?: string;
@@ -114,6 +124,7 @@ export interface PropCollider {
   maxX: number;
   minZ: number;
   maxZ: number;
+  floor?: number;
 }
 
 export interface LoreNoteDef {
@@ -124,6 +135,7 @@ export interface LoreNoteDef {
 
 export interface FluorescentFixture {
   position: THREE.Vector3;
+  floor?: number;
   mesh: THREE.Mesh;
   material: THREE.MeshStandardMaterial;
   baseEmissive: number;
@@ -140,7 +152,10 @@ export interface LevelDefinition {
   sectorCode: string;
   biome?: 'offices' | 'poolrooms' | 'mall' | 'underground' | 'finale';
   nextSectorLabel?: string;
-  grid: string[]; // '#' = wall, '.' = floor, 'W' = shallow pool water, 'S' = spawn, 'E' = exit, 'R' = safe room, 'B' = battery, 'K' = fuse/breaker, 'L' = light, 'P' = patrol, 'N' = lore note, 'G' = generator/control room, 'M' = security monitors/desk, 'H' = shelf/storage, 'D' = locked maintenance door, 'C' = keycard, 'X' = secret containment console
+  grid: string[]; // Floor 0 (Ground / Lower). '#' = wall, '.' = floor, 'W' = shallow pool water, 'S' = spawn, 'E' = exit, 'R' = safe room, 'B' = battery, 'K' = fuse/breaker, 'L' = light, 'P' = patrol, 'N' = lore note, 'G' = generator/control room, 'M' = security monitors/desk, 'H' = shelf/storage, 'D' = locked maintenance door, 'C' = keycard, 'X' = secret containment console, '^'/'v' = stairwell shaft
+  upperGrid?: string[]; // Optional Floor 1 (Upper). Uses same symbols; 'v' marks descending stairwell cutout
+  floorElevation?: number; // World Y of Floor 1 when upperGrid is defined
+  stairs?: StairFlightDef[];
   cellSize: number;
   wallHeight: number;
   fogColor: number;

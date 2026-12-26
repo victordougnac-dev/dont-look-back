@@ -146,14 +146,14 @@ export class GreenEntityAI {
 
     let best = this.pickFarPatrolPoint(playerPos);
     let bestScore = -1e9;
-    const playerEye = new THREE.Vector3(playerPos.x, 1.5, playerPos.z);
+    const playerEye = new THREE.Vector3(playerPos.x, playerPos.y, playerPos.z);
     for (const c of this.level.walkableCells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const wp = this.level.cellToWorld(c);
       const d = wp.distanceTo(this.position);
       if (d < 5 || d > 14) continue;
       const dir = new THREE.Vector3().subVectors(wp, this.position).normalize();
       const align = dir.dot(away);
-      const wpEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const wpEye = new THREE.Vector3(wp.x, wp.y + 1.5, wp.z);
       const occluded = !this.level.hasLineOfSight(playerEye, wpEye);
       const score = align * 6 + (occluded ? 5 : 0);
       if (score > bestScore) {
@@ -267,10 +267,12 @@ export class GreenEntityAI {
     const hiddenBehindOrOccluded: THREE.Vector3[] = [];
     const hiddenAheadAroundCorner: THREE.Vector3[] = [];
 
-    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+    const playerFloor = this.level.getFloorAtPos(player.position);
+    const playerEye = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
 
     for (const c of cells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      if (this.level.floorCount > 1 && (c.floor ?? 0) !== playerFloor) continue;
+      const wp = this.level.cellToWorld(c);
       const dist = wp.distanceTo(player.position);
       if (dist < minDist || dist > 30) continue;
 
@@ -282,7 +284,7 @@ export class GreenEntityAI {
       // Never place behind the player when forbidBehindPlayer is set (e.g., after Behind You vanishes)
       if (forbidBehindPlayer && dot < -0.15) continue;
 
-      const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const cellEye = new THREE.Vector3(wp.x, wp.y + 1.5, wp.z);
       const visible = this.level.hasLineOfSight(playerEye, cellEye);
 
       // Strictly forbid any position with line of sight to the player
@@ -311,7 +313,6 @@ export class GreenEntityAI {
     }
 
     this.position.copy(chosen);
-    this.position.y = 0;
     this.model.rig.root.position.copy(this.position);
     this.model.setOpacity(1);
     this.animator.resetDisappear();
@@ -326,7 +327,7 @@ export class GreenEntityAI {
     const cells = this.level.walkableCells;
     const candidates: THREE.Vector3[] = [];
     for (const c of cells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const wp = this.level.cellToWorld(c);
       if (wp.distanceTo(playerPos) >= minDist) {
         candidates.push(wp);
       }
@@ -336,7 +337,6 @@ export class GreenEntityAI {
         ? candidates[Math.floor(Math.random() * candidates.length)]
         : this.pickFarPatrolPoint(playerPos);
     this.position.copy(chosen);
-    this.position.y = 0;
     this.model.rig.root.position.copy(this.position);
     this.model.setOpacity(1);
     this.animator.resetDisappear();
@@ -345,17 +345,21 @@ export class GreenEntityAI {
   }
 
   private computeGridPath(start: CellCoord, goal: CellCoord): CellCoord[] {
-    if (start.gx === goal.gx && start.gz === goal.gz) return [];
+    const sf = start.floor ?? 0;
+    const gf = goal.floor ?? 0;
+    if (start.gx === goal.gx && start.gz === goal.gz && sf === gf) return [];
     const rows = this.level.definition.grid.length;
     const cols = this.level.definition.grid[0].length;
-    const key = (gx: number, gz: number) => gz * cols + gx;
+    const floors = this.level.floorCount;
+    const layerSize = rows * cols;
+    const key = (f: number, gx: number, gz: number) => f * layerSize + gz * cols + gx;
 
-    const visited = new Uint8Array(rows * cols);
-    const parent = new Int32Array(rows * cols).fill(-1);
+    const visited = new Uint8Array(floors * layerSize);
+    const parent = new Int32Array(floors * layerSize).fill(-1);
     const queue: number[] = [];
 
-    const startKey = key(start.gx, start.gz);
-    const goalKey = key(goal.gx, goal.gz);
+    const startKey = key(sf, start.gx, start.gz);
+    const goalKey = key(gf, goal.gx, goal.gz);
     visited[startKey] = 1;
     queue.push(startKey);
 
@@ -367,8 +371,10 @@ export class GreenEntityAI {
         found = true;
         break;
       }
-      const cx = cur % cols;
-      const cz = Math.floor(cur / cols);
+      const cf = Math.floor(cur / layerSize);
+      const rem = cur % layerSize;
+      const cx = rem % cols;
+      const cz = Math.floor(rem / cols);
 
       for (const [dx, dz] of [
         [1, 0],
@@ -379,12 +385,24 @@ export class GreenEntityAI {
         const nx = cx + dx;
         const nz = cz + dz;
         if (nx < 0 || nx >= cols || nz < 0 || nz >= rows) continue;
-        if (this.level.isBlockedCell(nx, nz)) continue;
-        const nk = key(nx, nz);
+        if (this.level.isBlockedCell(nx, nz, cf)) continue;
+        const nk = key(cf, nx, nz);
         if (visited[nk]) continue;
         visited[nk] = 1;
         parent[nk] = cur;
         queue.push(nk);
+      }
+
+      if (floors > 1 && this.level.isStairCell(cx, cz)) {
+        const nf = cf === 0 ? 1 : 0;
+        if (!this.level.isBlockedCell(cx, cz, nf)) {
+          const nk = key(nf, cx, cz);
+          if (!visited[nk]) {
+            visited[nk] = 1;
+            parent[nk] = cur;
+            queue.push(nk);
+          }
+        }
       }
     }
 
@@ -392,7 +410,9 @@ export class GreenEntityAI {
     const path: CellCoord[] = [];
     let cur = goalKey;
     while (cur !== startKey && cur !== -1) {
-      path.push({ gx: cur % cols, gz: Math.floor(cur / cols) });
+      const pf = Math.floor(cur / layerSize);
+      const rem = cur % layerSize;
+      path.push({ gx: rem % cols, gz: Math.floor(rem / cols), floor: pf });
       cur = parent[cur];
     }
     path.reverse();
@@ -401,8 +421,10 @@ export class GreenEntityAI {
 
   private moveToward(targetWorld: THREE.Vector3, speed: number, dt: number): boolean {
     this.pathRecalcTimer -= dt;
-    const myCell = this.level.worldToGrid(this.position);
-    const targetCell = this.level.worldToGrid(targetWorld);
+    const myFloor = this.level.getFloorAtPos(this.position);
+    const targetFloor = this.level.getFloorAtPos(targetWorld);
+    const myCell = this.level.worldToGrid(this.position, myFloor);
+    const targetCell = this.level.worldToGrid(targetWorld, targetFloor);
 
     if (this.pathRecalcTimer <= 0 || this.currentPath.length === 0) {
       this.currentPath = this.computeGridPath(myCell, targetCell);
@@ -411,7 +433,7 @@ export class GreenEntityAI {
 
     const waypoint =
       this.currentPath.length > 0
-        ? this.level.gridToWorld(this.currentPath[0].gx, this.currentPath[0].gz, 0)
+        ? this.level.cellToWorld(this.currentPath[0])
         : targetWorld;
 
     const dx = waypoint.x - this.position.x;
@@ -423,7 +445,7 @@ export class GreenEntityAI {
         this.currentPath.shift();
         return false;
       }
-      return true;
+      return Math.abs(targetWorld.y - this.position.y) < 1.8;
     }
 
     const nx = dx / dist;
@@ -431,8 +453,10 @@ export class GreenEntityAI {
     this.animator.setMovementSpeed(speed);
     this.position.x += nx * speed * dt;
     this.position.z += nz * speed * dt;
-    this.position.y = 0;
-    this.level.resolveCircleCollision(this.position, 0.38);
+    const nextGround = this.level.getGroundHeight(this.position.x, this.position.z, this.position.y);
+    const activeFloor = this.level.getFloorFromGroundY(nextGround);
+    this.level.resolveCircleCollision(this.position, 0.38, activeFloor);
+    this.position.y = this.level.getGroundHeight(this.position.x, this.position.z, this.position.y);
 
     const desiredYaw = Math.atan2(nx, nz);
     this.yaw = lerpAngle(this.yaw, desiredYaw, 1 - Math.exp(-9 * dt));
@@ -459,23 +483,36 @@ export class GreenEntityAI {
   ): number {
     this.animator.setMovementSpeed(speed);
     let remainingBudget = speed * dt;
-    const eyeTo = new THREE.Vector3(targetWorld.x, 1.5, targetWorld.z);
+    const eyeTo = new THREE.Vector3(targetWorld.x, targetWorld.y, targetWorld.z);
 
     while (remainingBudget > 0.001) {
       const dx = targetWorld.x - this.position.x;
       const dz = targetWorld.z - this.position.z;
       const straightDist = Math.hypot(dx, dz);
-      if (straightDist <= stopDist) return straightDist;
+      const dyGround = Math.max(0, targetWorld.y - 1.55) - this.position.y;
+      const dist3d = Math.hypot(dx, dyGround, dz);
+      if (dist3d <= stopDist && straightDist <= stopDist) return dist3d;
 
-      const eyeFrom = new THREE.Vector3(this.position.x, 1.5, this.position.z);
+      const eyeFrom = new THREE.Vector3(this.position.x, this.position.y + 1.5, this.position.z);
       if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
-        const maxGap = Math.max(0, straightDist - stopDist);
+        const horizStop = Math.abs(dyGround) > 0.6 ? 0.1 : stopDist;
+        const maxGap = Math.max(0, straightDist - horizStop);
         const step = Math.min(0.36, remainingBudget, maxGap);
-        if (step <= 0.001) return straightDist;
-        this.position.x += (dx / straightDist) * step;
-        this.position.z += (dz / straightDist) * step;
-        this.position.y = 0;
-        this.level.resolveCircleCollision(this.position, 0.36);
+        if (step <= 0.001) return dist3d;
+        this.position.x += (dx / Math.max(straightDist, 0.001)) * step;
+        this.position.z += (dz / Math.max(straightDist, 0.001)) * step;
+        const nextGround = this.level.getGroundHeight(
+          this.position.x,
+          this.position.z,
+          this.position.y
+        );
+        const activeFloor = this.level.getFloorFromGroundY(nextGround);
+        this.level.resolveCircleCollision(this.position, 0.36, activeFloor);
+        this.position.y = this.level.getGroundHeight(
+          this.position.x,
+          this.position.z,
+          this.position.y
+        );
         this.yaw = Math.atan2(dx, dz);
         remainingBudget -= step;
       } else {
@@ -486,7 +523,12 @@ export class GreenEntityAI {
       }
     }
 
-    return Math.hypot(targetWorld.x - this.position.x, targetWorld.z - this.position.z);
+    const remDy = Math.max(0, targetWorld.y - 1.55) - this.position.y;
+    return Math.hypot(
+      targetWorld.x - this.position.x,
+      remDy,
+      targetWorld.z - this.position.z
+    );
   }
 
   private updateLookBackDetection(
@@ -526,13 +568,15 @@ export class GreenEntityAI {
     player: PlayerSnapshot,
     cameraPos: THREE.Vector3
   ): { caughtPlayer: boolean; distanceToPlayer: number } {
+    const dyGround = Math.max(0, player.position.y - 1.55) - this.position.y;
     const distToPlayer = Math.hypot(
       player.position.x - this.position.x,
+      dyGround,
       player.position.z - this.position.z
     );
 
-    const entityEye = new THREE.Vector3(this.position.x, 1.75, this.position.z);
-    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+    const entityEye = new THREE.Vector3(this.position.x, this.position.y + 1.75, this.position.z);
+    const playerEye = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
 
     if (this.isScriptedOverride) {
       this.hasLineOfSightToPlayer = this.level.hasLineOfSight(entityEye, playerEye);

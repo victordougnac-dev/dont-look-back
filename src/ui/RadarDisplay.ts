@@ -16,8 +16,8 @@ export class RadarDisplay {
   private container: HTMLElement;
   private canvas: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
-  private staticLayer: HTMLCanvasElement;
-  private staticCtx: CanvasRenderingContext2D;
+  private staticLayers: HTMLCanvasElement[] = [];
+  private headerTitleEl: HTMLElement | null = null;
 
   private level: BuiltLevel | null = null;
   private cellPx = 12;
@@ -32,14 +32,9 @@ export class RadarDisplay {
     if (!ctx) throw new Error('2D canvas context unavailable for radar');
     this.ctx = ctx;
 
-    this.staticLayer = document.createElement('canvas');
-    const sctx = this.staticLayer.getContext('2d');
-    if (!sctx) throw new Error('2D offscreen canvas unavailable for radar');
-    this.staticCtx = sctx;
-
     this.container.innerHTML = `
       <div class="radar-header">
-        <span>NAV RADAR</span>
+        <span class="radar-title">NAV RADAR</span>
         <span class="radar-north">N</span>
       </div>
       <div class="radar-frame"></div>
@@ -50,6 +45,7 @@ export class RadarDisplay {
         <span><i class="dot exit"></i>EXIT</span>
       </div>
     `;
+    this.headerTitleEl = this.container.querySelector('.radar-title');
     const frame = this.container.querySelector('.radar-frame');
     frame?.appendChild(this.canvas);
     this.applyDimensions();
@@ -76,17 +72,16 @@ export class RadarDisplay {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
-  setLevel(level: BuiltLevel): void {
-    this.level = level;
-    const grid = level.definition.grid;
+  private buildFloorLayer(level: BuiltLevel, floorIdx: number): HTMLCanvasElement {
+    const grid = level.getGridForFloor(floorIdx);
     const rows = grid.length;
     const cols = grid[0]?.length ?? 0;
     const c = this.cellPx;
 
-    this.staticLayer.width = Math.max(1, cols * c);
-    this.staticLayer.height = Math.max(1, rows * c);
-    const s = this.staticCtx;
-    s.clearRect(0, 0, this.staticLayer.width, this.staticLayer.height);
+    const layer = document.createElement('canvas');
+    layer.width = Math.max(1, cols * c);
+    layer.height = Math.max(1, rows * c);
+    const s = layer.getContext('2d')!;
 
     for (let gz = 0; gz < rows; gz++) {
       const row = grid[gz];
@@ -100,8 +95,10 @@ export class RadarDisplay {
           continue;
         }
 
-        // Walkable floor
-        if (ch === 'W') {
+        const isStair = ch === 'v' || ch === '^';
+        if (isStair) {
+          s.fillStyle = 'rgba(40, 88, 92, 0.72)';
+        } else if (ch === 'W') {
           s.fillStyle = 'rgba(34, 92, 102, 0.65)';
         } else if (ch === 'R') {
           s.fillStyle = 'rgba(42, 112, 86, 0.55)';
@@ -111,6 +108,13 @@ export class RadarDisplay {
           s.fillStyle = 'rgba(46, 62, 50, 0.58)';
         }
         s.fillRect(x, y, c, c);
+
+        if (isStair) {
+          s.fillStyle = 'rgba(170, 232, 224, 0.72)';
+          for (let step = 2; step < c - 1; step += 3) {
+            s.fillRect(x + 2, y + step, c - 4, 1.2);
+          }
+        }
 
         // Crisp subtle wall borders between walkable cells and walls
         s.fillStyle = 'rgba(148, 178, 146, 0.34)';
@@ -126,10 +130,34 @@ export class RadarDisplay {
         }
       }
     }
+
+    return layer;
   }
 
-  update(playerX: number, playerZ: number, yaw: number): void {
-    if (!this.enabled || !this.level) return;
+  setLevel(level: BuiltLevel): void {
+    this.level = level;
+    this.staticLayers = [];
+    for (let f = 0; f < level.floorCount; f++) {
+      this.staticLayers.push(this.buildFloorLayer(level, f));
+    }
+    if (this.headerTitleEl) {
+      this.headerTitleEl.textContent = level.floorCount > 1 ? 'NAV RADAR · F2' : 'NAV RADAR';
+    }
+  }
+
+  update(playerX: number, playerY: number, playerZ: number, yaw: number): void {
+    if (!this.enabled || !this.level || this.staticLayers.length === 0) return;
+
+    const activeFloor =
+      this.level.floorCount > 1 && playerY - 1.55 >= this.level.floorElevation * 0.5 ? 1 : 0;
+    if (this.headerTitleEl) {
+      this.headerTitleEl.textContent =
+        this.level.floorCount > 1
+          ? activeFloor === 1
+            ? 'NAV RADAR · F2 UPPER'
+            : 'NAV RADAR · F1 LOWER'
+          : 'NAV RADAR';
+    }
 
     const px = SIZE_PX[this.size];
     const half = px * 0.5;
@@ -139,7 +167,6 @@ export class RadarDisplay {
     const playerGz = playerZ / cellSize;
     const c = this.cellPx;
 
-    // Offset so player sits dead-center on radar
     const originX = half - (playerGx + 0.5) * c;
     const originY = half - (playerGz + 0.5) * c;
 
@@ -147,7 +174,6 @@ export class RadarDisplay {
     ctx.fillStyle = 'rgba(4, 7, 6, 0.92)';
     ctx.fillRect(0, 0, px, px);
 
-    // Subtle concentric radar range rings
     ctx.strokeStyle = 'rgba(125, 165, 125, 0.14)';
     ctx.lineWidth = 1;
     for (const rFrac of [0.28, 0.56, 0.84]) {
@@ -156,11 +182,28 @@ export class RadarDisplay {
       ctx.stroke();
     }
 
-    // Blit pre-rendered room & corridor map centered on player
-    ctx.drawImage(this.staticLayer, originX, originY);
+    const layer = this.staticLayers[activeFloor] ?? this.staticLayers[0];
+    ctx.drawImage(layer, originX, originY);
 
-    // Doors (locked amber, unlocked muted green)
+    // Highlight stairwell portals clearly on 2-floor levels
+    if (this.level.floorCount > 1) {
+      for (const st of this.level.stairs) {
+        const portal = activeFloor === 1 ? st.topCell : st.bottomCell;
+        const sx = originX + (portal.gx + 0.5) * c;
+        const sy = originY + (portal.gz + 0.5) * c;
+        if (sx >= 4 && sx <= px - 4 && sy >= 4 && sy <= px - 4) {
+          ctx.fillStyle = activeFloor === 1 ? '#64e3d6' : '#a8d8d0';
+          ctx.font = 'bold 8px monospace';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(activeFloor === 1 ? '▼' : '▲', sx, sy);
+        }
+      }
+    }
+
+    // Doors on current floor
     for (const door of this.level.lockedDoors) {
+      if (door.floor !== activeFloor) continue;
       const dx = originX + (door.gx + 0.5) * c;
       const dy = originY + (door.gz + 0.5) * c;
       if (dx < -8 || dx > px + 8 || dy < -8 || dy > px + 8) continue;
@@ -168,9 +211,20 @@ export class RadarDisplay {
       ctx.fillRect(dx - 3, dy - 3, 6, 6);
     }
 
-    // Interactive objects & objectives (fuses/junctions, keycards, lore notes, secret console)
+    // Interactive objects & objectives on active floor
+    let hasLowerMainObjective = false;
     for (const item of this.level.collectibles) {
       if (item.collected) continue;
+      const itemFloor = item.floor ?? 0;
+      if (itemFloor !== activeFloor) {
+        if (
+          itemFloor < activeFloor &&
+          (item.kind === 'fuse' || item.kind === 'keycard' || item.kind === 'secret_console')
+        ) {
+          hasLowerMainObjective = true;
+        }
+        continue;
+      }
       const gx = item.position.x / cellSize;
       const gz = item.position.z / cellSize;
       const ix = originX + (gx + 0.5) * c;
@@ -189,7 +243,6 @@ export class RadarDisplay {
           ctx.arc(ix, iy, 3.4, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          // Edge directional blip for uncollected main objectives so player never gets hopelessly lost
           const ang = Math.atan2(iy - half, ix - half);
           const edgeR = half - 5;
           ctx.fillStyle =
@@ -207,25 +260,61 @@ export class RadarDisplay {
       }
     }
 
-    // Exit elevator marker
-    const ex = originX + (this.level.exitPosition.x / cellSize + 0.5) * c;
-    const ey = originY + (this.level.exitPosition.z / cellSize + 0.5) * c;
-    if (ex >= 4 && ex <= px - 4 && ey >= 4 && ey <= px - 4) {
-      ctx.fillStyle = '#5ee68a';
-      ctx.strokeStyle = '#d7ffe4';
-      ctx.lineWidth = 1.2;
-      ctx.fillRect(ex - 4, ey - 4, 8, 8);
-      ctx.strokeRect(ex - 4, ey - 4, 8, 8);
-    } else {
-      const ang = Math.atan2(ey - half, ex - half);
-      const edgeR = half - 5;
-      ctx.fillStyle = '#5ee68a';
-      ctx.fillRect(
-        half + Math.cos(ang) * edgeR - 2.5,
-        half + Math.sin(ang) * edgeR - 2.5,
-        5,
-        5
-      );
+    // If on Upper Floor and main objectives/exit remain downstairs, mark nearest stairs down on radar edge
+    if (this.level.floorCount > 1 && activeFloor === 1) {
+      const exitFloor =
+        this.level.exitPosition.y >= this.level.floorElevation * 0.5 ? 1 : 0;
+      const guideLower = hasLowerMainObjective || exitFloor === 0;
+      if (guideLower && this.level.stairs.length > 0) {
+        let nearest = this.level.stairs[0];
+        let bestD = Infinity;
+        for (const st of this.level.stairs) {
+          const tx = st.topCell.gx * cellSize;
+          const tz = st.topCell.gz * cellSize;
+          const d = (tx - playerX) ** 2 + (tz - playerZ) ** 2;
+          if (d < bestD) {
+            bestD = d;
+            nearest = st;
+          }
+        }
+        const sx = originX + (nearest.topCell.gx + 0.5) * c;
+        const sy = originY + (nearest.topCell.gz + 0.5) * c;
+        if (sx < 4 || sx > px - 4 || sy < 4 || sy > px - 4) {
+          const ang = Math.atan2(sy - half, sx - half);
+          const edgeR = half - 5;
+          ctx.fillStyle = 'rgba(100, 227, 214, 0.9)';
+          ctx.beginPath();
+          ctx.arc(half + Math.cos(ang) * edgeR, half + Math.sin(ang) * edgeR, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Exit elevator marker when on the exit floor
+    const exitFloor =
+      this.level.floorCount > 1 && this.level.exitPosition.y >= this.level.floorElevation * 0.5
+        ? 1
+        : 0;
+    if (activeFloor === exitFloor) {
+      const ex = originX + (this.level.exitPosition.x / cellSize + 0.5) * c;
+      const ey = originY + (this.level.exitPosition.z / cellSize + 0.5) * c;
+      if (ex >= 4 && ex <= px - 4 && ey >= 4 && ey <= px - 4) {
+        ctx.fillStyle = '#5ee68a';
+        ctx.strokeStyle = '#d7ffe4';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(ex - 4, ey - 4, 8, 8);
+        ctx.strokeRect(ex - 4, ey - 4, 8, 8);
+      } else {
+        const ang = Math.atan2(ey - half, ex - half);
+        const edgeR = half - 5;
+        ctx.fillStyle = '#5ee68a';
+        ctx.fillRect(
+          half + Math.cos(ang) * edgeR - 2.5,
+          half + Math.sin(ang) * edgeR - 2.5,
+          5,
+          5
+        );
+      }
     }
 
     // Player FOV cone (Three.js forward is (-sin(yaw), -cos(yaw)))

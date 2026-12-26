@@ -100,6 +100,7 @@ export class ScareDirector {
     const maxLitSq = 5.6 * 5.6;
     for (const f of this.level.fixtures) {
       if (f.isDead || f.isBroken) continue;
+      if (Math.abs(f.position.y - player.position.y) > 3.6) continue;
       const dx = f.position.x - player.position.x;
       const dz = f.position.z - player.position.z;
       if (dx * dx + dz * dz <= maxLitSq) {
@@ -326,11 +327,21 @@ export class ScareDirector {
       this.cleanupScareState();
     }
     this.graceTimer = 0;
+    const playerFloor = this.level.getFloorAtPos(player.position);
     const pos =
       this.findVisibleWalkableAhead(player, 7.5, 14, false) ??
       player.position.clone().addScaledVector(player.forward, 8.0);
-    pos.y = 0;
-    this.level.resolveCircleCollision(pos, 0.45);
+    pos.y = this.level.getGroundHeight(
+      pos.x,
+      pos.z,
+      playerFloor * this.level.floorElevation
+    );
+    this.level.resolveCircleCollision(pos, 0.45, playerFloor);
+    pos.y = this.level.getGroundHeight(
+      pos.x,
+      pos.z,
+      playerFloor * this.level.floorElevation
+    );
     this.ai.isScriptedOverride = false;
     this.ai.manualStareNeckControl = false;
     this.ai.position.copy(pos);
@@ -377,11 +388,21 @@ export class ScareDirector {
           : type === 'BEHIND_YOU'
           ? -4.2
           : 6.2;
+      const playerFloor = this.level.getFloorAtPos(player.position);
       const fallbackPos = player.position
         .clone()
         .addScaledVector(player.forward, dist);
-      fallbackPos.y = 0;
-      this.level.resolveCircleCollision(fallbackPos, 0.45);
+      fallbackPos.y = this.level.getGroundHeight(
+        fallbackPos.x,
+        fallbackPos.z,
+        playerFloor * this.level.floorElevation
+      );
+      this.level.resolveCircleCollision(fallbackPos, 0.45, playerFloor);
+      fallbackPos.y = this.level.getGroundHeight(
+        fallbackPos.x,
+        fallbackPos.z,
+        playerFloor * this.level.floorElevation
+      );
       const anim: EntityAnimState =
         type === 'THE_HEAD_TURN' ||
         type === 'THE_HEAD_NOD' ||
@@ -550,8 +571,11 @@ export class ScareDirector {
     requireCenterCone = true
   ): THREE.Vector3 | null {
     const candidates: THREE.Vector3[] = [];
+    const playerFloor = this.level.getFloorAtPos(player.position);
+    const eyeFrom = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
     for (const c of this.level.walkableCells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      if (this.level.floorCount > 1 && (c.floor ?? 0) !== playerFloor) continue;
+      const wp = this.level.cellToWorld(c);
       const toCell = new THREE.Vector3().subVectors(wp, player.position);
       const dist = Math.hypot(toCell.x, toCell.z);
       if (dist < minDist || dist > maxDist) continue;
@@ -559,14 +583,12 @@ export class ScareDirector {
       toCell.normalize();
       const dot = player.forward.dot(toCell);
       if (dot < (requireCenterCone ? 0.72 : 0.42)) continue;
-      const eyeFrom = new THREE.Vector3(player.position.x, 1.5, player.position.z);
-      const eyeTo = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const eyeTo = new THREE.Vector3(wp.x, wp.y + 1.5, wp.z);
       if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
         candidates.push(wp);
       }
     }
     if (candidates.length === 0) return null;
-    // Prefer farthest straight corridor view for distant charges & silhouettes
     candidates.sort(
       (a, b) => b.distanceToSquared(player.position) - a.distanceToSquared(player.position)
     );
@@ -580,16 +602,18 @@ export class ScareDirector {
     maxDist: number
   ): THREE.Vector3 | null {
     const candidates: THREE.Vector3[] = [];
+    const playerFloor = this.level.getFloorAtPos(player.position);
+    const eyeFrom = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
     for (const c of this.level.walkableCells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      if (this.level.floorCount > 1 && (c.floor ?? 0) !== playerFloor) continue;
+      const wp = this.level.cellToWorld(c);
       const toCell = new THREE.Vector3().subVectors(wp, player.position);
       const dist = Math.hypot(toCell.x, toCell.z);
       if (dist < minDist || dist > maxDist) continue;
       toCell.y = 0;
       toCell.normalize();
       if (player.forward.dot(toCell) > -0.55) continue;
-      const eyeFrom = new THREE.Vector3(player.position.x, 1.5, player.position.z);
-      const eyeTo = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const eyeTo = new THREE.Vector3(wp.x, wp.y + 1.5, wp.z);
       if (this.level.hasLineOfSight(eyeFrom, eyeTo)) {
         candidates.push(wp);
       }
@@ -604,23 +628,24 @@ export class ScareDirector {
     const cs = this.level.definition.cellSize;
     const spot = this.findVisibleWalkableAhead(player, 7.5, 16, true);
     if (!spot) return null;
-    const center = this.level.worldToGrid(spot);
+    const floor = this.level.getFloorFromGroundY(spot.y);
+    const center = this.level.worldToGrid(spot, floor);
     if (
-      !this.level.isWallCell(center.gx - 1, center.gz) &&
-      !this.level.isWallCell(center.gx + 1, center.gz)
+      !this.level.isWallCell(center.gx - 1, center.gz, floor) &&
+      !this.level.isWallCell(center.gx + 1, center.gz, floor)
     ) {
       const flip = Math.random() < 0.5;
-      const left = this.level.gridToWorld(center.gx - 1, center.gz, 0);
-      const right = this.level.gridToWorld(center.gx + 1, center.gz, 0);
+      const left = this.level.gridToWorld(center.gx - 1, center.gz, spot.y);
+      const right = this.level.gridToWorld(center.gx + 1, center.gz, spot.y);
       return flip ? { start: right, end: left } : { start: left, end: right };
     }
     if (
-      !this.level.isWallCell(center.gx, center.gz - 1) &&
-      !this.level.isWallCell(center.gx, center.gz + 1)
+      !this.level.isWallCell(center.gx, center.gz - 1, floor) &&
+      !this.level.isWallCell(center.gx, center.gz + 1, floor)
     ) {
       const flip = Math.random() < 0.5;
-      const up = this.level.gridToWorld(center.gx, center.gz - 1, 0);
-      const down = this.level.gridToWorld(center.gx, center.gz + 1, 0);
+      const up = this.level.gridToWorld(center.gx, center.gz - 1, spot.y);
+      const down = this.level.gridToWorld(center.gx, center.gz + 1, spot.y);
       return flip ? { start: down, end: up } : { start: up, end: down };
     }
     const side = new THREE.Vector3(-player.forward.z, 0, player.forward.x);
@@ -634,25 +659,21 @@ export class ScareDirector {
     const cs = this.level.definition.cellSize;
     const spot = this.findVisibleWalkableAhead(player, 6.0, 14, false);
     if (!spot) return null;
-    const cell = this.level.worldToGrid(spot);
+    const floor = this.level.getFloorFromGroundY(spot.y);
+    const cell = this.level.worldToGrid(spot, floor);
     for (const [dx, dz] of [
       [1, 0],
       [-1, 0],
       [0, 1],
       [0, -1],
     ]) {
-      if (this.level.isWallCell(cell.gx + dx, cell.gz + dz)) {
+      if (this.level.isWallCell(cell.gx + dx, cell.gz + dz, floor)) {
         return spot.clone().add(new THREE.Vector3(dx * cs * 0.28, 0, dz * cs * 0.28));
       }
     }
     return spot;
   }
 
-  /**
-   * Places the entity tucked right against an adjacent wall edge ahead of the player,
-   * returning both world position and which lateral lean direction (-1/+1) exposes its head
-   * past the wall into the corridor without clipping.
-   */
   private findCornerEdgeSpot(
     player: PlayerSnapshot,
     minDist: number,
@@ -661,14 +682,13 @@ export class ScareDirector {
     const cs = this.level.definition.cellSize;
     const spot = this.findVisibleWalkableAhead(player, minDist, maxDist, false);
     if (!spot) return null;
-    const cell = this.level.worldToGrid(spot);
+    const floor = this.level.getFloorFromGroundY(spot.y);
+    const cell = this.level.worldToGrid(spot, floor);
     const toPlayer = new THREE.Vector3(
       player.position.x - spot.x,
       0,
       player.position.z - spot.z
     ).normalize();
-    // Entity local +X axis (when +Z points toward player): (-toPlayer.z, 0, toPlayer.x) or right = (toPlayer.z, 0, -toPlayer.x)
-    // In Three.js lookAt yaw = atan2(dx, dz), local +Z = toPlayer, so local +X = (toPlayer.z, 0, -toPlayer.x)
     const entityLocalX = new THREE.Vector3(toPlayer.z, 0, -toPlayer.x);
 
     for (const [dx, dz] of [
@@ -677,12 +697,11 @@ export class ScareDirector {
       [0, 1],
       [0, -1],
     ]) {
-      if (this.level.isWallCell(cell.gx + dx, cell.gz + dz)) {
+      if (this.level.isWallCell(cell.gx + dx, cell.gz + dz, floor)) {
         const wallDir = new THREE.Vector3(dx, 0, dz);
         const tuckedPos = spot
           .clone()
           .add(new THREE.Vector3(dx * cs * 0.34, 0, dz * cs * 0.34));
-        // If wall is on entity's +X side, entity must lean toward -X (spineRotZ > 0 leans -X, spineRotZ < 0 leans +X)
         const wallOnLocalX = wallDir.dot(entityLocalX);
         const leanSign = wallOnLocalX >= 0 ? 1 : -1;
         return { pos: tuckedPos, leanSign };
@@ -697,10 +716,13 @@ export class ScareDirector {
     maxDist: number
   ): THREE.Vector3 | null {
     const candidates: THREE.Vector3[] = [];
-    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
+    const playerFloor = this.level.getFloorAtPos(player.position);
+    const playerEye = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
 
     for (const c of this.level.walkableCells) {
-      const wp = this.level.gridToWorld(c.gx, c.gz, 0);
+      const cf = c.floor ?? 0;
+      if (this.level.floorCount > 1 && cf !== playerFloor) continue;
+      const wp = this.level.cellToWorld(c);
       const toCell = new THREE.Vector3().subVectors(wp, player.position);
       const dist = Math.hypot(toCell.x, toCell.z);
       if (dist < minDist || dist > maxDist) continue;
@@ -708,14 +730,14 @@ export class ScareDirector {
       toCell.normalize();
       if (player.forward.dot(toCell) < 0.25) continue;
 
-      const cellEye = new THREE.Vector3(wp.x, 1.5, wp.z);
+      const cellEye = new THREE.Vector3(wp.x, wp.y + 1.5, wp.z);
       if (this.level.hasLineOfSight(playerEye, cellEye)) continue;
 
       const hasWallNeighbor =
-        this.level.isWallCell(c.gx + 1, c.gz) ||
-        this.level.isWallCell(c.gx - 1, c.gz) ||
-        this.level.isWallCell(c.gx, c.gz + 1) ||
-        this.level.isWallCell(c.gx, c.gz - 1);
+        this.level.isWallCell(c.gx + 1, c.gz, cf) ||
+        this.level.isWallCell(c.gx - 1, c.gz, cf) ||
+        this.level.isWallCell(c.gx, c.gz + 1, cf) ||
+        this.level.isWallCell(c.gx, c.gz - 1, cf);
       if (hasWallNeighbor) {
         candidates.push(wp);
       }
@@ -1197,8 +1219,7 @@ export class ScareDirector {
     this.ai.isScriptedOverride = true;
     this.ai.manualStareNeckControl = false;
     this.ai.position.copy(pos);
-    this.ai.position.y = 0;
-    this.ai.model.rig.root.position.y = 0;
+    this.ai.model.rig.root.position.copy(pos);
     this.ai.model.rig.root.visible = true;
     this.ai.model.setOpacity(1);
     this.ai.animator.resetDisappear();
@@ -1214,8 +1235,13 @@ export class ScareDirector {
     this.ai.animator.setCustomHeadPitch(null);
     this.ai.animator.setCustomJaw(null);
     this.ai.animator.setCustomPeekLean(null);
-    this.ai.position.y = 0;
-    this.ai.model.rig.root.position.y = 0;
+    const gY = this.level.getGroundHeight(
+      this.ai.position.x,
+      this.ai.position.z,
+      this.ai.position.y
+    );
+    this.ai.position.y = gY;
+    this.ai.model.rig.root.position.y = gY;
     this.ai.model.rig.root.visible = true;
     this.ai.animator.resetDisappear();
   }
@@ -1250,8 +1276,12 @@ export class ScareDirector {
       .normalize();
     const dotToEntity = player.forward.dot(toEntity);
     const playerLooking = dotToEntity > 0.72;
-    const playerEye = new THREE.Vector3(player.position.x, 1.5, player.position.z);
-    const entityEye = new THREE.Vector3(this.ai.position.x, 1.75, this.ai.position.z);
+    const playerEye = new THREE.Vector3(player.position.x, player.position.y, player.position.z);
+    const entityEye = new THREE.Vector3(
+      this.ai.position.x,
+      this.ai.position.y + 1.75,
+      this.ai.position.z
+    );
     const hasLOS = this.level.hasLineOfSight(playerEye, entityEye);
 
     if (hasLOS && playerLooking && this.ai.model.rig.root.visible) {
@@ -1505,7 +1535,7 @@ export class ScareDirector {
           this.ai.animator.setState('ALIEN_RUN');
           const t = Math.min(1, scare.elapsed / 0.9);
           this.ai.position.lerpVectors(scare.startPos, scare.endPos, t);
-          this.ai.position.y = 0;
+          this.ai.position.y = scare.startPos.y;
           if (t >= 0.96 || !hasLOS) {
             this.ai.model.rig.root.visible = false;
           }

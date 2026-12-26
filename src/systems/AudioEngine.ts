@@ -325,7 +325,8 @@ export class AudioEngine {
   playFootstep(
     sprinting: boolean,
     crouching: boolean,
-    surface: FootstepSurface = 'office'
+    surface: FootstepSurface = 'office',
+    onStairs = false
   ): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
@@ -356,7 +357,8 @@ export class AudioEngine {
         ? { heel: 192, click: 485, tap: 1020, tapGain: 0.12 }
         : { heel: 180, click: 450, tap: 940, tapGain: 0.105 };
 
-    const rateScale = parityPitch * jitter * (sprinting ? 1.1 : crouching ? 0.9 : 1.0);
+    const rateScale =
+      parityPitch * jitter * (sprinting ? 1.1 : crouching ? 0.9 : 1.0) * (onStairs ? 1.06 : 1.0);
 
     // 1. Tight heel-to-stone body thud (clean 38ms pitched drop, zero mud)
     const heelOsc = this.ctx.createOscillator();
@@ -435,6 +437,22 @@ export class AudioEngine {
       toeFilter.connect(toeTickGain);
       toeTickGain.connect(dest);
       toeTick.start(toeAt, Math.random() * 0.5, 0.018);
+    }
+
+    // 5. Hollow stairwell shaft echo when descending/ascending stairs
+    if (onStairs) {
+      const stairEcho = this.ctx.createOscillator();
+      const stairGain = this.ctx.createGain();
+      stairEcho.type = 'triangle';
+      stairEcho.frequency.setValueAtTime(profile.heel * 1.48 * parityPitch, now + 0.015);
+      stairEcho.frequency.exponentialRampToValueAtTime(profile.heel * 0.65, now + 0.14);
+      stairGain.gain.setValueAtTime(0.001, now + 0.015);
+      stairGain.gain.linearRampToValueAtTime(0.055 * intensity, now + 0.025);
+      stairGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      stairEcho.connect(stairGain);
+      stairGain.connect(dest);
+      stairEcho.start(now + 0.015);
+      stairEcho.stop(now + 0.17);
     }
   }
 

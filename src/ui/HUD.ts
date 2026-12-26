@@ -166,7 +166,7 @@ export class HUD {
       snap.health > 0 ? '' : 'lost'
     }"></span><span class="life-status">${snap.health > 0 ? '1 / 1' : '0 / 1'}</span>`;
 
-    this.radar?.update(snap.position.x, snap.position.z, snap.yaw);
+    this.radar?.update(snap.position.x, snap.position.y, snap.position.z, snap.yaw);
 
     if (promptText) {
       this.promptEl.style.display = 'block';
