@@ -1674,11 +1674,49 @@ export class GameEngine {
     });
   }
 
-  private static readonly ENDING_LINES = [
-    'YOU MADE IT OUT ALIVE.',
-    'BUT...',
-    "IT'S RIGHT BEHIND YOU.",
-  ] as const;
+  private static readonly ENDING_STORY: ReadonlyArray<{
+    text: string;
+    style: 'lead' | 'story' | 'but' | 'creepy';
+    charDelay: number;
+    pauseAfter: number;
+  }> = [
+    {
+      text: 'You made it out alive.',
+      style: 'lead',
+      charDelay: 0.042,
+      pauseAfter: 0.75,
+    },
+    {
+      text: 'The surface lift finally stopped, and cold morning air filled the corridor.',
+      style: 'story',
+      charDelay: 0.03,
+      pauseAfter: 0.65,
+    },
+    {
+      text: 'For days, you tried to forget the yellow halls, the flooded stairs, and the footsteps that never belonged to you.',
+      style: 'story',
+      charDelay: 0.027,
+      pauseAfter: 0.75,
+    },
+    {
+      text: 'You told yourself it was still trapped below—locked behind the steel doors of Floor 00.',
+      style: 'story',
+      charDelay: 0.029,
+      pauseAfter: 0.9,
+    },
+    {
+      text: 'But tonight, the hallway light outside your room began to flicker, and a familiar rhythm stopped right outside your door.',
+      style: 'but',
+      charDelay: 0.033,
+      pauseAfter: 0.95,
+    },
+    {
+      text: "Don't look back.",
+      style: 'creepy',
+      charDelay: 0.068,
+      pauseAfter: 0.85,
+    },
+  ];
 
   private startFinalEndingSequence(): void {
     this.mode = 'ending';
@@ -1692,11 +1730,12 @@ export class GameEngine {
     const curtain = document.createElement('div');
     curtain.className = 'ending-curtain';
     curtain.id = 'ending-curtain';
+    const linesHtml = GameEngine.ENDING_STORY.map(
+      (entry, idx) => `<div class="ending-line ${entry.style}" id="ending-line-${idx}"></div>`
+    ).join('');
     curtain.innerHTML = `
       <div class="ending-typewriter-box">
-        <div class="ending-line" id="ending-line-0"></div>
-        <div class="ending-line but" id="ending-line-1"></div>
-        <div class="ending-line creepy" id="ending-line-2"></div>
+        ${linesHtml}
       </div>
     `;
     this.uiRoot.appendChild(curtain);
@@ -1707,11 +1746,9 @@ export class GameEngine {
       this.elevatorCurtain = null;
     }
 
-    this.endingLineEls = [
-      curtain.querySelector('#ending-line-0') as HTMLDivElement,
-      curtain.querySelector('#ending-line-1') as HTMLDivElement,
-      curtain.querySelector('#ending-line-2') as HTMLDivElement,
-    ];
+    this.endingLineEls = GameEngine.ENDING_STORY.map(
+      (_, idx) => curtain.querySelector(`#ending-line-${idx}`) as HTMLDivElement
+    );
     const cursor = document.createElement('span');
     cursor.className = 'ending-cursor';
     this.endingCursorEl = cursor;
@@ -1743,14 +1780,14 @@ export class GameEngine {
     if (this.endingPhase === 'typing') {
       this.endingCharDelay -= dt;
       while (this.endingCharDelay <= 0 && this.endingPhase === 'typing') {
-        const line = GameEngine.ENDING_LINES[this.endingLineIdx];
+        const entry = GameEngine.ENDING_STORY[this.endingLineIdx];
         const el = this.endingLineEls[this.endingLineIdx];
-        if (!line || !el) {
+        if (!entry || !el) {
           this.endingPhase = 'pre_scare';
           this.endingTimer = 0;
           break;
         }
-        const ch = line[this.endingCharIdx];
+        const ch = entry.text[this.endingCharIdx];
         this.endingCharIdx++;
 
         const textNode = document.createTextNode(ch);
@@ -1764,8 +1801,8 @@ export class GameEngine {
           this.audio.playTypewriterKey(false);
         }
 
-        if (this.endingCharIdx >= line.length) {
-          if (this.endingLineIdx < GameEngine.ENDING_LINES.length - 1) {
+        if (this.endingCharIdx >= entry.text.length) {
+          if (this.endingLineIdx < GameEngine.ENDING_STORY.length - 1) {
             this.endingPhase = 'line_pause';
             this.endingTimer = 0;
           } else {
@@ -1775,15 +1812,14 @@ export class GameEngine {
           break;
         }
 
-        const baseDelay =
-          this.endingLineIdx === 0 ? 0.062 : this.endingLineIdx === 1 ? 0.11 : 0.078;
-        this.endingCharDelay += baseDelay + Math.random() * 0.028;
+        const punctuationPause = ch === '.' ? 0.12 : ch === ',' || ch === '—' ? 0.08 : 0;
+        this.endingCharDelay += entry.charDelay + Math.random() * 0.018 + punctuationPause;
       }
       return;
     }
 
     if (this.endingPhase === 'line_pause') {
-      const waitSec = this.endingLineIdx === 0 ? 1.05 : 1.15;
+      const waitSec = GameEngine.ENDING_STORY[this.endingLineIdx]?.pauseAfter ?? 0.85;
       if (this.endingTimer >= waitSec) {
         this.endingLineIdx++;
         this.endingCharIdx = 0;
@@ -1800,7 +1836,8 @@ export class GameEngine {
     }
 
     if (this.endingPhase === 'pre_scare') {
-      if (this.endingTimer >= 0.8) {
+      const waitSec = GameEngine.ENDING_STORY[this.endingLineIdx]?.pauseAfter ?? 0.85;
+      if (this.endingTimer >= waitSec) {
         this.endingPhase = 'jumpscare';
         this.endingTimer = 0;
         if (this.endingOverlay) {

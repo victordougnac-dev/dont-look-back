@@ -1226,34 +1226,46 @@ body {
 }
 
 .ending-typewriter-box {
-  width: min(680px, 92vw);
+  width: min(700px, 90vw);
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  text-align: center;
+  gap: 14px;
+  text-align: left;
   font-family: 'Courier New', Courier, monospace;
 }
 
 .ending-line {
-  min-height: 1.4em;
-  font-size: clamp(18px, 2.7vw, 28px);
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: #e4e2d8;
-  text-shadow: 0 0 18px rgba(220, 218, 200, 0.16);
+  min-height: 1.45em;
+  font-size: clamp(14px, 1.85vw, 19px);
+  font-weight: 500;
+  line-height: 1.55;
+  letter-spacing: 0.035em;
+  color: #d6d4ca;
+  text-shadow: 0 0 18px rgba(220, 218, 200, 0.14);
+}
+
+.ending-line.lead {
+  font-size: clamp(17px, 2.3vw, 24px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #f0eee4;
+  margin-bottom: 4px;
 }
 
 .ending-line.but {
-  font-size: clamp(19px, 2.8vw, 30px);
-  letter-spacing: 0.22em;
-  color: #cbc8bc;
+  margin-top: 6px;
+  color: #e4e0d2;
+  font-weight: 600;
 }
 
 .ending-line.creepy {
-  font-size: clamp(19px, 2.9vw, 31px);
-  letter-spacing: 0.16em;
-  color: #d9877e;
-  text-shadow: 0 0 24px rgba(175, 42, 34, 0.45);
+  margin-top: 10px;
+  font-size: clamp(18px, 2.5vw, 26px);
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #d97c73;
+  text-shadow: 0 0 24px rgba(175, 42, 34, 0.52);
 }
 
 .ending-cursor {
