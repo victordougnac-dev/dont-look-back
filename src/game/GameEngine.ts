@@ -288,7 +288,8 @@ export class GameEngine {
       document.exitPointerLock?.();
     }
 
-    const allowSkip = this.saveData.introSeen || this.allowTestModeButton;
+    // Opening animation cannot be skipped
+    const allowSkip = false;
     this.intro = new IntroSequence(
       this.uiRoot,
       this.audio,
@@ -1366,6 +1367,12 @@ export class GameEngine {
 
   private handleLevelWin(isSecretEnding = false): void {
     this.mode = 'won';
+    this.elevatorPhase = 'none';
+    this.audio.stopElevatorRideHum();
+    if (this.elevatorCurtain) {
+      this.elevatorCurtain.remove();
+      this.elevatorCurtain = null;
+    }
     this.player.setEnabled(false);
 
     const lvlId = this.currentLevel?.definition.id ?? this.selectedLevel;

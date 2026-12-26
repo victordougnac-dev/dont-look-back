@@ -55,7 +55,7 @@ export class IntroSequence {
     private uiRoot: HTMLElement,
     private audio: AudioEngine,
     quality: GraphicsQuality,
-    private allowSkip: boolean,
+    _allowSkip: boolean,
     private onComplete: (skipped: boolean) => void
   ) {
     this.scene = new THREE.Scene();
@@ -234,21 +234,6 @@ export class IntroSequence {
     this.briefingEl = this.overlay.querySelector('#intro-briefing') as HTMLDivElement;
     this.renderBriefingSlide();
 
-    if (this.allowSkip) {
-      this.skipEl = document.createElement('div');
-      this.skipEl.className = 'intro-skip';
-      this.skipEl.style.pointerEvents = 'auto';
-      this.skipEl.style.cursor = 'pointer';
-      this.skipEl.style.display = 'none';
-      this.skipEl.textContent = 'SKIP OPENING (ESC / SPACE)';
-      this.skipEl.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.audio.initOnUserGesture();
-        this.finish(true);
-      });
-      this.overlay.appendChild(this.skipEl);
-    }
-
     this.audioHintEl = document.createElement('div');
     this.audioHintEl.className = 'intro-audio-hint';
     this.audioHintEl.textContent = 'Click anywhere to enable sound';
@@ -272,15 +257,8 @@ export class IntroSequence {
         if ((e.code === 'Space' || e.code === 'Enter') && !e.repeat) {
           e.preventDefault();
           this.advanceBriefing();
-        } else if (this.allowSkip && e.code === 'Escape') {
-          e.preventDefault();
-          this.finish(true);
         }
         return;
-      }
-      if (this.allowSkip && (e.code === 'Escape' || (e.code === 'Space' && this.elapsed > 0.9))) {
-        e.preventDefault();
-        this.finish(true);
       }
     };
 

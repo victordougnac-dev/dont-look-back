@@ -330,10 +330,10 @@ export class PlayerController {
 
     if (wantsSprint && this.stamina > 2) {
       this.isSprinting = true;
-      this.stamina = Math.max(0, this.stamina - 24 * dt);
+      this.stamina = Math.max(0, this.stamina - 19 * dt);
     } else {
       this.isSprinting = false;
-      this.stamina = Math.min(100, this.stamina + (this.isMoving ? 10 : 18) * dt);
+      this.stamina = Math.min(100, this.stamina + (this.isMoving ? 14 : 22) * dt);
     }
 
     // Update lightweight rolling behavior metrics (exponential decay, zero allocations)
@@ -394,7 +394,7 @@ export class PlayerController {
       this.sigStillDuration = 0;
     }
 
-    const speed = this.isCrouching ? 1.95 : this.isSprinting ? 5.1 : 3.25;
+    const speed = this.isCrouching ? 2.05 : this.isSprinting ? 5.35 : 3.35;
 
     let movedDist = 0;
     if (this.isMoving) {

@@ -263,6 +263,7 @@ export interface EncounterMemoryState {
   lastEncounterTime: number;
   lastChaseTime: number;
   deathsPerLevel: Record<number, number>;
+  level1CornerAmbushDone: boolean;
   metrics: EncounterMetrics;
 }
 
@@ -275,6 +276,7 @@ export function createEncounterMemory(): EncounterMemoryState {
     lastEncounterTime: -999,
     lastChaseTime: -999,
     deathsPerLevel: {},
+    level1CornerAmbushDone: false,
     metrics: {
       distantSightings: 0,
       cornerEncounters: 0,
@@ -302,6 +304,13 @@ export class DynamicHorrorDirector {
     if (!this.memory.deathsPerLevel) {
       this.memory.deathsPerLevel = {};
     }
+    if (typeof this.memory.level1CornerAmbushDone !== 'boolean') {
+      this.memory.level1CornerAmbushDone = false;
+    }
+  }
+
+  needsLevel1CornerAmbushFirst(levelId: number): boolean {
+    return levelId === 1 && !this.memory.level1CornerAmbushDone;
   }
 
   getLevelDeathTarget(levelId: number): number {
@@ -367,7 +376,10 @@ export class DynamicHorrorDirector {
     this.memory.metrics.nonLethalJumpscares++;
   }
 
-  recordEncounterStart(type: ScareEventType): EncounterRecord {
+  recordEncounterStart(type: ScareEventType, levelId?: number): EncounterRecord {
+    if (levelId === 1 && type === 'CORNER_AMBUSH') {
+      this.memory.level1CornerAmbushDone = true;
+    }
     const rec: EncounterRecord = {
       type,
       timestamp: this.memory.elapsedRunTime,
@@ -581,6 +593,7 @@ export class DynamicHorrorDirector {
     const chaseDrySpell = sinceChase > 32;
     const lvl = ctx.levelId > 0 ? ctx.levelId : 3;
     const atLevelDeathCap = this.hasReachedLevelDeathTarget(ctx.levelId);
+    const forceL1CornerFirst = this.needsLevel1CornerAmbushFirst(ctx.levelId);
     const minJumpscareGap =
       lvl <= 1 ? 44 : lvl === 2 ? 34 : lvl === 3 ? 26 : lvl === 4 ? 20 : 15;
     const levelLethalScale =
@@ -588,9 +601,10 @@ export class DynamicHorrorDirector {
 
     const allowCornerAttacks =
       !atLevelDeathCap &&
-      sinceJumpscare >= minJumpscareGap &&
+      sinceJumpscare >= (forceL1CornerFirst ? 12 : minJumpscareGap) &&
       !ctx.stress.isNearObjective;
     const allowCorridorAttacks =
+      !forceL1CornerFirst &&
       !atLevelDeathCap &&
       sinceJumpscare >= minJumpscareGap &&
       !ctx.stress.isNearObjective;
@@ -609,6 +623,15 @@ export class DynamicHorrorDirector {
       if (ctx.levelId > 0 && ctx.levelId < rule.minLevel) continue;
       if (type === last1 || ctx.perTypeCooldown.has(type)) continue;
       if (type === 'FALSE_SAFE_ROOM' && !ctx.player.inSafeRoom) continue;
+      if (forceL1CornerFirst) {
+        if (
+          type === 'PEEKER_CORNER_CHARGE' ||
+          type === 'SUDDEN_CLOSE' ||
+          type === 'CORNER_AMBUSH_FEINT'
+        ) {
+          continue;
+        }
+      }
       if (rule.isLethalAttack) {
         if (isCornerLethal ? !allowCornerAttacks : !allowCorridorAttacks) continue;
       }
@@ -681,6 +704,10 @@ export class DynamicHorrorDirector {
         } else if (levelDeaths >= levelTarget - 1) {
           w *= 0.65;
         }
+      }
+
+      if (forceL1CornerFirst && type === 'CORNER_AMBUSH') {
+        w *= 3.8;
       }
 
       if (chaseDrySpell && type === 'CHASE_INITIATION') {
@@ -768,6 +795,7 @@ export class DynamicHorrorDirector {
     const lvl = levelId > 0 ? levelId : 3;
     const minGap = lvl <= 1 ? 46 : lvl === 2 ? 36 : lvl === 3 ? 28 : lvl === 4 ? 22 : 17;
     const canFastRunAtPlayer =
+      !this.needsLevel1CornerAmbushFirst(levelId) &&
       !this.hasReachedLevelDeathTarget(levelId) &&
       sinceJumpscare >= minGap &&
       !stress.isNearObjective;
@@ -849,6 +877,9 @@ export class DynamicHorrorDirector {
     levelId: number,
     chaseStyle?: ChaseStyle
   ): boolean {
+    if (this.needsLevel1CornerAmbushFirst(levelId)) {
+      return true;
+    }
     if (this.hasReachedLevelDeathTarget(levelId)) {
       return true;
     }
@@ -879,6 +910,7 @@ export class DynamicHorrorDirector {
     const lvl = levelId > 0 ? levelId : 3;
     const minGap = lvl <= 1 ? 46 : lvl === 2 ? 36 : lvl === 3 ? 28 : lvl === 4 ? 22 : 17;
     const canAttack =
+      !this.needsLevel1CornerAmbushFirst(levelId) &&
       !this.hasReachedLevelDeathTarget(levelId) &&
       sinceJumpscare >= minGap &&
       !stress.isNearObjective;
