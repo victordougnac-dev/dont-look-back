@@ -66,6 +66,7 @@ export class GreenEntityAI {
   // Chase variety state
   private chaseWillFakeVanish = false;
   private chaseSawByPlayer = false;
+  private chaseLookAwayChecked = false;
   private lookBackCooldown = 0;
   private silentPursuitRevealed = false;
   private fakeEscapeRetreatTarget: THREE.Vector3 | null = null;
@@ -204,6 +205,7 @@ export class GreenEntityAI {
       this.justStartedChase = true;
       this.losLostTimer = 0;
       this.chaseSawByPlayer = false;
+      this.chaseLookAwayChecked = false;
       this.justVanishedQuietly = false;
       const fakeChance =
         this.chaseStyle === 'CORNER_AMBUSH'
@@ -720,6 +722,27 @@ export class GreenEntityAI {
           break;
         }
 
+        // If player noticed the entity and deliberately turns around & walks away, allow escape chance
+        const obsToEnt = new THREE.Vector3().subVectors(this.position, player.position);
+        obsToEnt.y = 0;
+        if (obsToEnt.lengthSq() > 0.001) obsToEnt.normalize();
+        if (
+          !this.isPlayerLookingAtMe &&
+          player.forward.dot(obsToEnt) < 0.08 &&
+          player.isMoving &&
+          this.lookedAwayDuration > 0.55 &&
+          distToPlayer > 4.2 &&
+          this.lookBackCooldown <= 0
+        ) {
+          this.lookBackCooldown = 14;
+          if (Math.random() < 0.65) {
+            this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = false;
+            this.setState('DISAPPEAR');
+            break;
+          }
+        }
+
         if (distToPlayer < 5.6 && this.hasLineOfSightToPlayer) {
           if (Math.random() < 0.55 + this.tuning.stalkAggression * 0.25) {
             this.startChase(distToPlayer < 4.5 ? 'DIRECT_CHARGE' : undefined, player.position);
@@ -823,6 +846,32 @@ export class GreenEntityAI {
           this.chargeStepToward(player.position, lungeSpeed, dt, 1.38);
         } else {
           this.moveToward(target, this.tuning.chaseSpeed * speedMult, dt);
+        }
+
+        // Turning away and walking away after spotting the monster gives a genuine survival chance
+        const chaseToEnt = new THREE.Vector3().subVectors(this.position, player.position);
+        chaseToEnt.y = 0;
+        if (chaseToEnt.lengthSq() > 0.001) chaseToEnt.normalize();
+        const chaseFacingDot = player.forward.dot(chaseToEnt);
+        if (
+          this.chaseSawByPlayer &&
+          !this.isPlayerLookingAtMe &&
+          chaseFacingDot < 0.08 &&
+          player.isMoving &&
+          this.lookedAwayDuration >= 0.65 &&
+          distToPlayer > 3.6 &&
+          !this.chaseLookAwayChecked
+        ) {
+          this.chaseLookAwayChecked = true;
+          const lvl = Math.max(1, this.level.definition.id);
+          const surviveChance = Math.max(0.38, 0.70 - (lvl - 1) * 0.075);
+          if (Math.random() < surviveChance) {
+            this.lookBackCooldown = 16;
+            this.justVanishedQuietly = true;
+            this.pendingCornerAmbush = false;
+            this.setState('DISAPPEAR');
+            break;
+          }
         }
 
         // CORNER_AMBUSH or look-back vanish relocates ahead at another corner

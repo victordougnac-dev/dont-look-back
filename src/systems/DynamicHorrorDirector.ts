@@ -262,6 +262,7 @@ export interface EncounterMemoryState {
   lastJumpscareTime: number;
   lastEncounterTime: number;
   lastChaseTime: number;
+  deathsPerLevel: Record<number, number>;
   metrics: EncounterMetrics;
 }
 
@@ -273,6 +274,7 @@ export function createEncounterMemory(): EncounterMemoryState {
     lastJumpscareTime: -999,
     lastEncounterTime: -999,
     lastChaseTime: -999,
+    deathsPerLevel: {},
     metrics: {
       distantSightings: 0,
       cornerEncounters: 0,
@@ -297,6 +299,23 @@ export class DynamicHorrorDirector {
 
   constructor(sharedMemory?: EncounterMemoryState) {
     this.memory = sharedMemory ?? createEncounterMemory();
+    if (!this.memory.deathsPerLevel) {
+      this.memory.deathsPerLevel = {};
+    }
+  }
+
+  getLevelDeathTarget(levelId: number): number {
+    if (levelId <= 0) return 3;
+    return Math.max(1, Math.min(5, Math.round(levelId)));
+  }
+
+  getLevelDeathCount(levelId: number): number {
+    return this.memory.deathsPerLevel[levelId] ?? 0;
+  }
+
+  hasReachedLevelDeathTarget(levelId: number): boolean {
+    if (levelId <= 0) return false;
+    return this.getLevelDeathCount(levelId) >= this.getLevelDeathTarget(levelId);
   }
 
   getMemory(): EncounterMemoryState {
@@ -393,9 +412,13 @@ export class DynamicHorrorDirector {
     return rec;
   }
 
-  recordJumpscareOccurred(): void {
+  recordJumpscareOccurred(levelId?: number): void {
     this.memory.lastJumpscareTime = this.memory.elapsedRunTime;
     this.memory.metrics.lethalJumpscares++;
+    if (typeof levelId === 'number' && levelId >= 1) {
+      this.memory.deathsPerLevel[levelId] =
+        (this.memory.deathsPerLevel[levelId] ?? 0) + 1;
+    }
     const latest = this.memory.records[this.memory.records.length - 1];
     if (latest && this.memory.elapsedRunTime - latest.timestamp < 14) {
       latest.jumpscareOccurred = true;
@@ -556,11 +579,20 @@ export class DynamicHorrorDirector {
     const last2 = this.memory.records[this.memory.records.length - 2]?.type ?? null;
     const longDrySpell = sinceSighting > 35;
     const chaseDrySpell = sinceChase > 32;
+    const lvl = ctx.levelId > 0 ? ctx.levelId : 3;
+    const atLevelDeathCap = this.hasReachedLevelDeathTarget(ctx.levelId);
+    const minJumpscareGap =
+      lvl <= 1 ? 44 : lvl === 2 ? 34 : lvl === 3 ? 26 : lvl === 4 ? 20 : 15;
+    const levelLethalScale =
+      lvl <= 1 ? 0.56 : lvl === 2 ? 0.78 : lvl === 3 ? 1.0 : lvl === 4 ? 1.24 : 1.48;
+
     const allowCornerAttacks =
-      sinceJumpscare >= 46 &&
+      !atLevelDeathCap &&
+      sinceJumpscare >= minJumpscareGap &&
       !ctx.stress.isNearObjective;
     const allowCorridorAttacks =
-      sinceJumpscare >= 46 &&
+      !atLevelDeathCap &&
+      sinceJumpscare >= minJumpscareGap &&
       !ctx.stress.isNearObjective;
 
     const scored: { type: ScareEventType; weight: number; intent: AnimationIntentCategory }[] = [];
@@ -640,11 +672,14 @@ export class DynamicHorrorDirector {
         else if (rule.isLethalAttack && !isCornerLethal) w *= 0.75;
       }
 
-      if (rule.isLethalAttack && !isCornerLethal && !isCorridorCharge) {
-        if (this.memory.metrics.lethalJumpscares === 0 && ctx.levelId >= 3) {
-          w *= 1.4;
-        } else if (this.memory.metrics.lethalJumpscares >= 2) {
-          w *= 0.4;
+      if (rule.isLethalAttack) {
+        w *= levelLethalScale;
+        const levelDeaths = this.getLevelDeathCount(ctx.levelId);
+        const levelTarget = this.getLevelDeathTarget(ctx.levelId);
+        if (levelDeaths === 0 && ctx.levelId >= 2) {
+          w *= 1.2;
+        } else if (levelDeaths >= levelTarget - 1) {
+          w *= 0.65;
         }
       }
 
@@ -730,9 +765,14 @@ export class DynamicHorrorDirector {
   ): DistantSightingOutcome {
     const sinceChase = this.getTimeSinceLastChase();
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
+    const lvl = levelId > 0 ? levelId : 3;
+    const minGap = lvl <= 1 ? 46 : lvl === 2 ? 36 : lvl === 3 ? 28 : lvl === 4 ? 22 : 17;
     const canFastRunAtPlayer =
-      sinceJumpscare >= 48 &&
+      !this.hasReachedLevelDeathTarget(levelId) &&
+      sinceJumpscare >= minGap &&
       !stress.isNearObjective;
+    const fastRunBase =
+      lvl <= 1 ? 10 : lvl === 2 ? 15 : lvl === 3 ? 20 : lvl === 4 ? 26 : 32;
 
     const options: { outcome: DistantSightingOutcome; weight: number }[] = [
       {
@@ -759,8 +799,8 @@ export class DynamicHorrorDirector {
         outcome: 'run_at_player',
         weight: canFastRunAtPlayer
           ? stress.level === 'Panicked' || stress.level === 'Nervous'
-            ? 22
-            : 16
+            ? fastRunBase
+            : Math.round(fastRunBase * 0.72)
           : 0,
       },
     ];
@@ -800,25 +840,32 @@ export class DynamicHorrorDirector {
   }
 
   /**
-   * Keeps lethal encounters balanced while allowing DIRECT_CHARGE hunts to
-   * resolve as real lethal jumpscares across all levels once the brief post-scare
-   * grace window has passed.
+   * Enforces gradual per-level death jumpscare scaling:
+   * Level 1 = ~1 death, Level 2 = ~2, Level 3 = ~3, Level 4 = ~4, Level 5 = ~5.
+   * Once the level's death quota has been reached, catches convert to non-lethal scares
+   * so the player can clear the sector cleanly.
    */
   shouldConvertChaseCatchToNonLethal(
     levelId: number,
     chaseStyle?: ChaseStyle
   ): boolean {
+    if (this.hasReachedLevelDeathTarget(levelId)) {
+      return true;
+    }
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
+    const lvl = levelId > 0 ? levelId : 3;
+    const minGap = lvl <= 1 ? 38 : lvl === 2 ? 30 : lvl === 3 ? 24 : lvl === 4 ? 18 : 14;
+    if (sinceJumpscare < minGap) {
+      return true;
+    }
     if (chaseStyle === 'DIRECT_CHARGE') {
-      if (sinceJumpscare < 44) return true;
-      return Math.random() < 0.35;
+      const nonLethalChance =
+        lvl <= 1 ? 0.35 : lvl === 2 ? 0.28 : lvl === 3 ? 0.2 : lvl === 4 ? 0.14 : 0.08;
+      return Math.random() < nonLethalChance;
     }
-    if (levelId <= 1) return true;
-    if (sinceJumpscare < 190) return true;
-    if (this.memory.metrics.lethalJumpscares >= 2) {
-      return Math.random() < 0.85;
-    }
-    return false;
+    const standardNonLethal =
+      lvl <= 1 ? 0.52 : lvl === 2 ? 0.42 : lvl === 3 ? 0.32 : lvl === 4 ? 0.22 : 0.12;
+    return Math.random() < standardNonLethal;
   }
 
   /**
@@ -826,18 +873,29 @@ export class DynamicHorrorDirector {
    */
   chooseObserverOutcome(
     stress: StressSnapshot,
-    _levelId: number
+    levelId: number
   ): 'vanish' | 'corner' | 'charge' | 'chase' {
     const sinceJumpscare = this.getTimeSinceLastJumpscare();
+    const lvl = levelId > 0 ? levelId : 3;
+    const minGap = lvl <= 1 ? 46 : lvl === 2 ? 36 : lvl === 3 ? 28 : lvl === 4 ? 22 : 17;
     const canAttack =
-      sinceJumpscare >= 48 &&
+      !this.hasReachedLevelDeathTarget(levelId) &&
+      sinceJumpscare >= minGap &&
       !stress.isNearObjective;
 
     const r = Math.random();
     if (!canAttack) {
       return r < 0.48 ? 'chase' : r < 0.85 ? 'corner' : 'vanish';
     }
-    return r < 0.28 ? 'charge' : r < 0.68 ? 'chase' : r < 0.88 ? 'corner' : 'vanish';
+    const chargeThresh =
+      lvl <= 1 ? 0.16 : lvl === 2 ? 0.22 : lvl === 3 ? 0.28 : lvl === 4 ? 0.35 : 0.42;
+    return r < chargeThresh
+      ? 'charge'
+      : r < 0.68
+      ? 'chase'
+      : r < 0.88
+      ? 'corner'
+      : 'vanish';
   }
 
   getCooldownFor(type: ScareEventType, stress: StressSnapshot): number {

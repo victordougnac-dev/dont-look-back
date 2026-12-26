@@ -1445,7 +1445,9 @@ export class GameEngine {
     }
 
     const ai = this.directorHooks.getAI();
-    this.directorHooks.getDirector().dynamicDirector.recordJumpscareOccurred();
+    const recordLvlId =
+      forcedVariant === undefined ? this.currentLevel?.definition.id : undefined;
+    this.directorHooks.getDirector().dynamicDirector.recordJumpscareOccurred(recordLvlId);
     ai.isScriptedOverride = true;
     ai.model.setOpacity(1);
     ai.animator.resetDisappear();
@@ -1998,7 +2000,10 @@ export class GameEngine {
           const st = dir.getStressSnapshot();
           const mem = dir.dynamicDirector.getMemory();
           const m = mem.metrics;
-          dirEl.textContent = `Stress: ${st.level} (${Math.round(st.score)}) • Mem: ${mem.records.length} • S:${m.distantSightings} C:${m.cornerEncounters} H:${m.chases} NL:${m.nonLethalJumpscares} L:${m.lethalJumpscares} • ${dir.getDirectorSummary()}`;
+          const lvl = this.currentLevel.definition.id;
+          const dCount = dir.dynamicDirector.getLevelDeathCount(lvl);
+          const dTarget = dir.dynamicDirector.getLevelDeathTarget(lvl);
+          dirEl.textContent = `Stress: ${st.level} (${Math.round(st.score)}) • Mem: ${mem.records.length} • S:${m.distantSightings} C:${m.cornerEncounters} H:${m.chases} NL:${m.nonLethalJumpscares} L:${m.lethalJumpscares} D:${dCount}/${dTarget} • ${dir.getDirectorSummary()}`;
         }
 
         if (ai.justVanishedQuietly) {
