@@ -97,6 +97,7 @@ export class GameEngine {
     | 'jumpscare'
     | 'caught'
     | 'elevator'
+    | 'ending'
     | 'showcase' = 'menu';
   private showcase: EntityShowcase | null = null;
   private intro: IntroSequence | null = null;
@@ -120,6 +121,24 @@ export class GameEngine {
   private elevatorArrivalOpened = false;
   private elevatorCurtain: HTMLDivElement | null = null;
   private elevatorLight: THREE.PointLight | null = null;
+
+  // Final surface-elevator typewriter + jumpscare ending state
+  private endingPhase:
+    | 'none'
+    | 'hold_black'
+    | 'typing'
+    | 'line_pause'
+    | 'pre_scare'
+    | 'jumpscare'
+    | 'out_black' = 'none';
+  private endingTimer = 0;
+  private endingOverlay: HTMLDivElement | null = null;
+  private endingLineEls: HTMLDivElement[] = [];
+  private endingCursorEl: HTMLSpanElement | null = null;
+  private endingLineIdx = 0;
+  private endingCharIdx = 0;
+  private endingCharDelay = 0;
+  private endingLight: THREE.PointLight | null = null;
 
   // Keybind capture UI state (active only in Settings)
   private listeningKeyAction: KeybindAction | null = null;
@@ -1287,6 +1306,18 @@ export class GameEngine {
       this.elevatorLight.dispose();
       this.elevatorLight = null;
     }
+    if (this.endingOverlay) {
+      this.endingOverlay.remove();
+      this.endingOverlay = null;
+    }
+    this.endingLineEls = [];
+    this.endingCursorEl = null;
+    this.endingPhase = 'none';
+    if (this.endingLight) {
+      this.scene.remove(this.endingLight);
+      this.endingLight.dispose();
+      this.endingLight = null;
+    }
     if (this.jumpscareLight) {
       this.scene.remove(this.jumpscareLight);
       this.jumpscareLight.dispose();
@@ -1567,6 +1598,217 @@ export class GameEngine {
     overlay.querySelector('#menu-btn')?.addEventListener('click', () => {
       this.showMainMenu();
     });
+  }
+
+  private static readonly ENDING_LINES = [
+    'YOU MADE IT OUT ALIVE.',
+    'BUT...',
+    "IT'S RIGHT BEHIND YOU.",
+  ] as const;
+
+  private startFinalEndingSequence(): void {
+    this.mode = 'ending';
+    this.elevatorPhase = 'none';
+    this.audio.stopElevatorRideHum();
+    this.player.setEnabled(false);
+    if (document.pointerLockElement) {
+      document.exitPointerLock?.();
+    }
+
+    const curtain = document.createElement('div');
+    curtain.className = 'ending-curtain';
+    curtain.id = 'ending-curtain';
+    curtain.innerHTML = `
+      <div class="ending-typewriter-box">
+        <div class="ending-line" id="ending-line-0"></div>
+        <div class="ending-line but" id="ending-line-1"></div>
+        <div class="ending-line creepy" id="ending-line-2"></div>
+      </div>
+    `;
+    this.uiRoot.appendChild(curtain);
+    this.endingOverlay = curtain;
+
+    if (this.elevatorCurtain) {
+      this.elevatorCurtain.remove();
+      this.elevatorCurtain = null;
+    }
+
+    this.endingLineEls = [
+      curtain.querySelector('#ending-line-0') as HTMLDivElement,
+      curtain.querySelector('#ending-line-1') as HTMLDivElement,
+      curtain.querySelector('#ending-line-2') as HTMLDivElement,
+    ];
+    const cursor = document.createElement('span');
+    cursor.className = 'ending-cursor';
+    this.endingCursorEl = cursor;
+
+    this.endingPhase = 'hold_black';
+    this.endingTimer = 0;
+    this.endingLineIdx = 0;
+    this.endingCharIdx = 0;
+    this.endingCharDelay = 0.05;
+  }
+
+  private updateEndingSequence(dt: number): void {
+    this.endingTimer += dt;
+
+    if (this.endingPhase === 'hold_black') {
+      if (this.endingTimer >= 0.65) {
+        this.endingPhase = 'typing';
+        this.endingTimer = 0;
+        this.endingLineIdx = 0;
+        this.endingCharIdx = 0;
+        this.endingCharDelay = 0.04;
+        if (this.endingLineEls[0] && this.endingCursorEl) {
+          this.endingLineEls[0].appendChild(this.endingCursorEl);
+        }
+      }
+      return;
+    }
+
+    if (this.endingPhase === 'typing') {
+      this.endingCharDelay -= dt;
+      while (this.endingCharDelay <= 0 && this.endingPhase === 'typing') {
+        const line = GameEngine.ENDING_LINES[this.endingLineIdx];
+        const el = this.endingLineEls[this.endingLineIdx];
+        if (!line || !el) {
+          this.endingPhase = 'pre_scare';
+          this.endingTimer = 0;
+          break;
+        }
+        const ch = line[this.endingCharIdx];
+        this.endingCharIdx++;
+
+        const textNode = document.createTextNode(ch);
+        if (this.endingCursorEl && this.endingCursorEl.parentElement === el) {
+          el.insertBefore(textNode, this.endingCursorEl);
+        } else {
+          el.appendChild(textNode);
+        }
+
+        if (ch !== ' ') {
+          this.audio.playTypewriterKey(false);
+        }
+
+        if (this.endingCharIdx >= line.length) {
+          if (this.endingLineIdx < GameEngine.ENDING_LINES.length - 1) {
+            this.endingPhase = 'line_pause';
+            this.endingTimer = 0;
+          } else {
+            this.endingPhase = 'pre_scare';
+            this.endingTimer = 0;
+          }
+          break;
+        }
+
+        const baseDelay =
+          this.endingLineIdx === 0 ? 0.062 : this.endingLineIdx === 1 ? 0.11 : 0.078;
+        this.endingCharDelay += baseDelay + Math.random() * 0.028;
+      }
+      return;
+    }
+
+    if (this.endingPhase === 'line_pause') {
+      const waitSec = this.endingLineIdx === 0 ? 1.05 : 1.15;
+      if (this.endingTimer >= waitSec) {
+        this.endingLineIdx++;
+        this.endingCharIdx = 0;
+        this.endingCharDelay = 0.12;
+        this.endingPhase = 'typing';
+        this.endingTimer = 0;
+        this.audio.playTypewriterKey(true);
+        const nextEl = this.endingLineEls[this.endingLineIdx];
+        if (nextEl && this.endingCursorEl) {
+          nextEl.appendChild(this.endingCursorEl);
+        }
+      }
+      return;
+    }
+
+    if (this.endingPhase === 'pre_scare') {
+      if (this.endingTimer >= 0.8) {
+        this.endingPhase = 'jumpscare';
+        this.endingTimer = 0;
+        if (this.endingOverlay) {
+          this.endingOverlay.style.display = 'none';
+        }
+        this.scene.background = new THREE.Color(0x000000);
+        this.scene.fog = new THREE.FogExp2(0x000000, 0.34);
+        this.camera.fov = 54;
+        this.camera.updateProjectionMatrix();
+        this.camera.position.set(0, 62, 0);
+        this.camera.rotation.set(0.04, 0, 0, 'YXZ');
+
+        if (this.endingLight) {
+          this.scene.remove(this.endingLight);
+          this.endingLight.dispose();
+        }
+        this.endingLight = new THREE.PointLight(0xbfe8a6, 8.2, 6.2, 1.0);
+        this.endingLight.position.set(0, 62.08, -0.24);
+        this.scene.add(this.endingLight);
+
+        if (this.directorHooks) {
+          const ai = this.directorHooks.getAI();
+          ai.isScriptedOverride = true;
+          ai.model.rig.root.visible = true;
+          ai.model.setOpacity(1);
+          ai.model.setHorrorMorph(1);
+          ai.animator.resetDisappear();
+          ai.animator.setState('JUMPSCARE');
+        }
+        this.hud.triggerScareFlash(280);
+        this.audio.playJumpscareRoar(2);
+      }
+      return;
+    }
+
+    if (this.endingPhase === 'jumpscare') {
+      const duration = 0.78;
+      const t = Math.min(1, this.endingTimer / duration);
+      const lunge = 1 - Math.pow(1 - Math.min(1, t * 6.5), 3);
+      const dist = THREE.MathUtils.lerp(2.45, 0.82, lunge);
+
+      this.camera.position.set(0, 62, 0);
+      const shakeAmp = Math.max(0, 1 - t) * 0.042;
+      this.camera.rotation.set(
+        0.04 + Math.cos(this.endingTimer * 54) * shakeAmp * 0.5,
+        0,
+        Math.sin(this.endingTimer * 62) * shakeAmp,
+        'YXZ'
+      );
+      this.camera.updateMatrixWorld();
+
+      if (this.directorHooks) {
+        const ai = this.directorHooks.getAI();
+        const model = this.directorHooks.getEntityModel();
+        ai.position.set(0, 62 - 2.14, -dist);
+        ai.yaw = 0;
+        model.rig.root.position.copy(ai.position);
+        model.rig.root.rotation.y = 0;
+        ai.animator.update(dt, this.camera.position);
+      }
+
+      if (this.endingTimer >= duration) {
+        this.endingPhase = 'out_black';
+        this.endingTimer = 0;
+        if (this.endingOverlay) {
+          this.endingOverlay.innerHTML = '';
+          this.endingOverlay.style.display = 'flex';
+        }
+        if (this.endingLight) {
+          this.scene.remove(this.endingLight);
+          this.endingLight.dispose();
+          this.endingLight = null;
+        }
+      }
+      return;
+    }
+
+    if (this.endingPhase === 'out_black') {
+      if (this.endingTimer >= 0.3) {
+        this.showMainMenu('main');
+      }
+    }
   }
 
   private startFullScreenJumpscare(forcedVariant?: number, fromCharge = false): void {
@@ -1988,6 +2230,11 @@ export class GameEngine {
             this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
           }
           this.startLevel(lvlId + 1, false, true);
+        } else if (lvlId >= LEVELS.length) {
+          if (!this.isTestModeSession && !this.isInspectSafeMode) {
+            this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
+          }
+          this.startFinalEndingSequence();
         } else {
           this.handleLevelWin(false);
         }
@@ -2065,6 +2312,12 @@ export class GameEngine {
 
     if (this.mode === 'elevator' && this.currentLevel) {
       this.updateElevatorSequence(dt);
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+
+    if (this.mode === 'ending') {
+      this.updateEndingSequence(dt);
       this.renderer.render(this.scene, this.camera);
       return;
     }

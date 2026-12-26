@@ -1494,6 +1494,62 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Crisp mechanical typewriter strike (hammer tap + platen paper snap + chassis clack),
+   * or a heavier mechanical carriage-return shift click between lines.
+   */
+  playTypewriterKey(isCarriageReturn = false): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    const now = this.ctx.currentTime;
+    const pitchJitter = 0.92 + Math.random() * 0.16;
+
+    // 1. Metallic keybar / hammer impact
+    const tapOsc = this.ctx.createOscillator();
+    const tapGain = this.ctx.createGain();
+    tapOsc.type = 'triangle';
+    const fStart = (isCarriageReturn ? 620 : 1080) * pitchJitter;
+    tapOsc.frequency.setValueAtTime(fStart, now);
+    tapOsc.frequency.exponentialRampToValueAtTime(fStart * 0.24, now + 0.022);
+    tapGain.gain.setValueAtTime(0.001, now);
+    tapGain.gain.linearRampToValueAtTime(isCarriageReturn ? 0.22 : 0.18, now + 0.0015);
+    tapGain.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
+    tapOsc.connect(tapGain);
+    tapGain.connect(this.sfxGain);
+    tapOsc.start(now);
+    tapOsc.stop(now + 0.03);
+
+    // 2. Platen/paper crisp transient snap
+    const snapSrc = this.ctx.createBufferSource();
+    snapSrc.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime((isCarriageReturn ? 1900 : 3400) * pitchJitter, now);
+    bp.Q.value = 3.0;
+    const snapGain = this.ctx.createGain();
+    snapGain.gain.setValueAtTime(0.001, now);
+    snapGain.gain.linearRampToValueAtTime(isCarriageReturn ? 0.24 : 0.21, now + 0.0015);
+    snapGain.gain.exponentialRampToValueAtTime(0.001, now + (isCarriageReturn ? 0.036 : 0.018));
+    snapSrc.connect(bp);
+    bp.connect(snapGain);
+    snapGain.connect(this.sfxGain);
+    snapSrc.start(now, Math.random() * 0.4, 0.04);
+
+    // 3. Low chassis mechanical clack (slightly heavier on carriage return)
+    const bodyOsc = this.ctx.createOscillator();
+    const bodyGain = this.ctx.createGain();
+    bodyOsc.type = 'sine';
+    bodyOsc.frequency.setValueAtTime(isCarriageReturn ? 155 : 210, now);
+    bodyOsc.frequency.exponentialRampToValueAtTime(58, now + (isCarriageReturn ? 0.065 : 0.028));
+    bodyGain.gain.setValueAtTime(0.001, now);
+    bodyGain.gain.linearRampToValueAtTime(isCarriageReturn ? 0.24 : 0.12, now + 0.002);
+    bodyGain.gain.exponentialRampToValueAtTime(0.001, now + (isCarriageReturn ? 0.072 : 0.032));
+    bodyOsc.connect(bodyGain);
+    bodyGain.connect(this.sfxGain);
+    bodyOsc.start(now);
+    bodyOsc.stop(now + (isCarriageReturn ? 0.08 : 0.038));
+  }
+
   dispose(): void {
     this.stopIntroDanceTrack(true);
     this.stopElevatorRideHum();
