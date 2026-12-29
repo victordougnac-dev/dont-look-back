@@ -10,6 +10,7 @@ import {
   PlayerSnapshot,
   RadarSize,
   ScareEventType,
+  TouchControlsMode,
 } from '../types';
 import { LEVELS, TEST_ROOM } from '../world/LevelData';
 import { BuiltLevel, LockedDoorRef, buildLevel } from '../world/LevelBuilder';
@@ -23,6 +24,7 @@ import { GreenEntityModel } from '../entity/GreenEntityModel';
 import { ScareDirector } from '../systems/ScareDirector';
 import { SaveSystem, formatKeyCode } from './SaveSystem';
 import { IntroSequence } from './IntroSequence';
+import { crazyGames } from '../services/CrazyGamesService';
 import {
   EncounterMemoryState,
   createEncounterMemory,
@@ -57,9 +59,7 @@ export type DirectorFactory = (
   sharedMemory?: EncounterMemoryState
 ) => ActiveDirectorHooks;
 
-// TEMPORARY TESTING FEATURE: Allows picking any level (1-5) without deaths or jumpscares.
-// Set to false (or remove) once level inspection is finished.
-const TEMP_INSPECT_ENABLED = true;
+const TEMP_INSPECT_ENABLED = false;
 
 export class GameEngine {
   private canvas: HTMLCanvasElement;
@@ -120,6 +120,7 @@ export class GameEngine {
   private elevatorAmbushShrieked = false;
   private elevatorDoorsSlammed = false;
   private elevatorArrivalOpened = false;
+  private elevatorAdRequested = false;
   private elevatorCurtain: HTMLDivElement | null = null;
   private elevatorLight: THREE.PointLight | null = null;
 
@@ -150,7 +151,7 @@ export class GameEngine {
   } | null = null;
   private keybindCaptureHandler: ((e: KeyboardEvent) => void) | null = null;
 
-  // Full-screen jumpscare state
+  // Full-screen jumpscare & death transition state
   private jumpscareTimer = 0;
   private jumpscareDuration = 1.15;
   private jumpscareVariant = 0;
@@ -160,13 +161,19 @@ export class GameEngine {
   private jumpscareStartPitch = 0;
   private jumpscareAutoTurn = false;
   private jumpscareStartDist = 2.25;
+  private deathBlackoutCurtain: HTMLDivElement | null = null;
+  private deathBlackoutTimeout = 0;
+
+  // CrazyGames ad & touch device state
+  private adPaused = false;
+  private detectedTouchDevice = false;
+  private platformMuteUnsub: (() => void) | null = null;
 
   // Quiet audio timer after mid-chase disappearance
   private quietAfterDisappearTimer = 0;
   private lastSnapshot: PlayerSnapshot | null = null;
   private manualAnimOverride: EntityAnimState | null = null;
   private testPanelOpen = typeof window !== 'undefined' ? window.innerWidth >= 560 : true;
-  private allowTestModeButton = false;
 
   private animId = 0;
   private lastTime = performance.now();
@@ -186,7 +193,6 @@ export class GameEngine {
     this.canvas = canvas;
     this.uiRoot = uiRoot;
     this.directorFactory = directorFactory ?? null;
-    this.allowTestModeButton = Boolean(options?.allowTestModeButton);
     this.saveData = SaveSystem.load();
     this.quality = this.saveData.quality;
     this.selectedLevel = Math.min(5, this.saveData.highestUnlockedLevel);
@@ -239,21 +245,45 @@ export class GameEngine {
       onPause: () => this.togglePause(),
     });
 
+    this.hud.setTouchCallbacks({
+      onJoystickMove: (r, f) => this.player.setTouchJoystick(r, f),
+      onLookDelta: (dx, dy) => this.player.addLookDelta(dx, dy),
+      onToggleSprint: () => this.player.setTouchSprint(!this.player.getTouchSprint()),
+      onToggleCrouch: () => this.player.setTouchCrouch(!this.player.getTouchCrouch()),
+      onInteract: () => this.player.triggerInteract(),
+      onCycleBeam: () => this.player.triggerCycleFlashlightRange(),
+      onUseBattery: () => this.player.triggerUseBattery(),
+      onPause: () => this.togglePause(),
+      onUserGesture: () => this.audio.initOnUserGesture(),
+    });
+
+    if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches) {
+      this.detectedTouchDevice = true;
+    }
+    this.syncTouchControlsMode();
+
     window.addEventListener('resize', this.onResize);
     window.addEventListener('keydown', this.onPauseKeyDown);
+    window.addEventListener('pointerdown', this.onGlobalPointerDown, true);
+    window.addEventListener('touchend', this.onGlobalAudioUnlock, true);
+    window.addEventListener('click', this.onGlobalAudioUnlock, true);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    canvas.addEventListener('contextmenu', this.onPreventContextMenu);
+    uiRoot.addEventListener('contextmenu', this.onPreventContextMenu);
+
+    void this.initCrazyGames();
+
     const urlTest =
       typeof window !== 'undefined' && window.location.search.includes('test=1');
     if (options?.startInTestMode || urlTest) {
       this.isTestModeSession = true;
       this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
       this.startLevel(0);
-    } else if (options?.startOnMenu) {
-      this.showMainMenu();
-    } else if (!this.saveData.introSeen) {
-      this.startIntro(true);
     } else {
+      // Landing on Play / Settings lets first tap unlock mobile audio cleanly
       this.showMainMenu();
     }
+
     (window as unknown as Record<string, unknown>).__DLB_PERF__ = () => ({
       mode: this.mode,
       quality: this.quality,
@@ -265,6 +295,83 @@ export class GameEngine {
     });
     this.loop();
   }
+
+  private async initCrazyGames(): Promise<void> {
+    await crazyGames.init();
+    crazyGames.loadingStart();
+
+    // Sync cloud save data if CrazyGames SDK loaded saved data
+    const prevMode = this.mode;
+    const latestSave = SaveSystem.load();
+    this.saveData = latestSave;
+    this.quality = latestSave.quality;
+    this.applyQuality(this.quality);
+    this.audio.setVolumes(
+      latestSave.masterVolume,
+      latestSave.musicVolume,
+      latestSave.sfxVolume
+    );
+    this.player.setKeybinds(latestSave.keybinds);
+    this.player.setMouseSensitivity(latestSave.mouseSensitivity);
+    this.hud.setRadarConfig(latestSave.radarEnabled, latestSave.radarSize);
+
+    this.platformMuteUnsub = crazyGames.onPlatformMuteChange((muted) => {
+      this.audio.setSdkMuted(muted);
+      const muteBtn = this.uiRoot.querySelector('#toggle-mute-btn');
+      if (muteBtn) {
+        muteBtn.textContent = this.audio.isSdkMuted()
+          ? 'SOUND: MUTED (PLATFORM)'
+          : this.audio.muted
+          ? 'SOUND: OFF'
+          : 'SOUND: ON';
+      }
+    });
+
+    if (crazyGames.isMobileOrTablet()) {
+      this.detectedTouchDevice = true;
+    }
+    this.syncTouchControlsMode();
+
+    const pct = Math.round((this.saveData.completedLevels.length / LEVELS.length) * 100);
+    crazyGames.reportCompletion(pct);
+
+    if (prevMode === 'menu') {
+      this.showMainMenu('main');
+    }
+    crazyGames.loadingStop();
+  }
+
+  private resolveTouchEnabled(): boolean {
+    if (this.saveData.touchControls === 'on') return true;
+    if (this.saveData.touchControls === 'off') return false;
+    return this.detectedTouchDevice || crazyGames.isMobileOrTablet();
+  }
+
+  private syncTouchControlsMode(): void {
+    const enabled = this.resolveTouchEnabled();
+    this.hud.setTouchEnabled(enabled);
+    this.player.setTouchInputMode(enabled);
+  }
+
+  private onGlobalPointerDown = (e: PointerEvent): void => {
+    this.audio.initOnUserGesture();
+    if (e.pointerType === 'touch' && !this.detectedTouchDevice) {
+      this.detectedTouchDevice = true;
+      this.syncTouchControlsMode();
+    }
+  };
+
+  private onGlobalAudioUnlock = (): void => {
+    this.audio.initOnUserGesture();
+  };
+
+  private onVisibilityChange = (): void => {
+    this.audio.setVisibilityMuted(document.hidden);
+  };
+
+  private onPreventContextMenu = (e: Event): void => {
+    e.preventDefault();
+  };
 
   setDirectorFactory(factory: DirectorFactory): void {
     this.directorFactory = factory;
@@ -335,7 +442,7 @@ export class GameEngine {
     );
   }
 
-  showMainMenu(tab: 'main' | 'sectors' | 'settings' | 'inspect' | 'elevator_test' = 'main'): void {
+  showMainMenu(tab: 'main' | 'settings' = 'main', fadeInFromBlack = false): void {
     if (this.keybindCaptureHandler) {
       window.removeEventListener('keydown', this.keybindCaptureHandler, true);
       this.keybindCaptureHandler = null;
@@ -345,6 +452,8 @@ export class GameEngine {
       this.pendingConflict = null;
     }
     this.cleanupLevel();
+    crazyGames.gameplayStop();
+    crazyGames.clearContext();
     this.mode = 'menu';
     this.isTestModeSession = false;
     this.isInspectSafeMode = false;
@@ -354,133 +463,32 @@ export class GameEngine {
       document.exitPointerLock?.();
     }
 
-    const hasContinue =
-      this.saveData.hasStartedGame ||
-      this.saveData.completedLevels.length > 0 ||
-      this.saveData.highestUnlockedLevel > 1;
-    const continueLvl = Math.min(5, Math.max(1, this.saveData.currentSector || 1));
-    const continueDef = LEVELS.find((l) => l.id === continueLvl) ?? LEVELS[0];
+    const resumeLvl =
+      this.saveData.hasStartedGame && this.saveData.currentSector > 1
+        ? Math.min(5, this.saveData.currentSector)
+        : 1;
+    const resumeDef = LEVELS.find((l) => l.id === resumeLvl) ?? LEVELS[0];
     const completedCount = this.saveData.completedLevels.length;
-    const notesCount = this.saveData.discoveredNotes.length;
 
     let bodyHtml = '';
     if (tab === 'main') {
       bodyHtml = `
         <div class="horror-nav">
-          ${
-            hasContinue
-              ? `<button class="horror-btn primary" id="menu-continue">
-                   <span>CONTINUE</span>
-                   <span class="horror-btn-sub">SECTOR ${continueLvl} • ${continueDef.name}</span>
-                 </button>`
-              : ''
-          }
-          <button class="horror-btn ${hasContinue ? '' : 'primary'}" id="menu-play">
-            <span>${hasContinue ? 'NEW GAME' : 'PLAY'}</span>
-            <span class="horror-btn-sub">SECTOR 1 • THE INFINITE OFFICES</span>
+          <button class="horror-btn primary" id="menu-play">
+            <span>PLAY</span>
+            <span class="horror-btn-sub">SECTOR ${resumeLvl} • ${resumeDef.name}</span>
           </button>
-          ${
-            hasContinue
-              ? `<button class="horror-btn" id="menu-sectors">
-                   <span>SECTORS</span>
-                   <span class="horror-btn-sub">${completedCount}/5 CLEARED</span>
-                 </button>`
-              : ''
-          }
-          ${
-            TEMP_INSPECT_ENABLED
-              ? `<button class="horror-btn" id="menu-inspect" style="border-color:rgba(110,210,130,0.45);">
-                   <span>TEMP LEVEL SELECT (NO DEATH)</span>
-                   <span class="horror-btn-sub">INSPECT ANY SECTOR • NO JUMPSCARES</span>
-                 </button>
-                 <button class="horror-btn" id="menu-elevator-test" style="border-color:rgba(130,195,235,0.48);">
-                   <span>TEMP ELEVATOR TEST (IMMORTAL)</span>
-                   <span class="horror-btn-sub">ALL QUESTS DONE • SPAWN AT EXIT LIFT</span>
-                 </button>`
-              : ''
-          }
           <button class="horror-btn" id="menu-settings">
             <span>SETTINGS</span>
-            <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO</span>
+            <span class="horror-btn-sub">${this.quality.toUpperCase()} • AUDIO • CONTROLS</span>
           </button>
-          ${
-            this.allowTestModeButton
-              ? `<button class="horror-btn" id="menu-testroom">
-                   <span>TEST ROOM</span>
-                   <span class="horror-btn-sub">SANDBOX • BIOMES • ENTITY LAB</span>
-                 </button>`
-              : ''
-          }
         </div>
         <div class="horror-progress-line">
           ${
-            hasContinue
-              ? `Archive Progress: ${completedCount}/5 Sectors Cleared • ${notesCount} Documents Recovered`
-              : this.allowTestModeButton
-              ? 'WASD Move • Click / Drag Look • Shift Sprint • E Interact • F Light • R Range'
+            completedCount > 0
+              ? `Archive Progress: ${completedCount}/5 Sectors Cleared`
               : 'Headphones recommended. Lower your lights.'
           }
-        </div>
-      `;
-    } else if (tab === 'inspect' && TEMP_INSPECT_ENABLED) {
-      bodyHtml = `
-        <div class="horror-subcard">
-          <div class="menu-section-label" style="color:#9ee2ad;">TEMPORARY LEVEL SELECT • INSPECT MODE</div>
-          <p class="menu-sub" style="margin:0 0 8px 0;">
-            Pick any sector to explore freely for improvements. Deaths and jumpscares are disabled in this mode.
-          </p>
-          <div style="display:flex; flex-direction:column; gap:7px;">
-            ${LEVELS.map((lvl) => {
-              return `
-                <button class="horror-btn" data-inspect-sector="${lvl.id}">
-                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
-                  <span class="horror-btn-sub">INSPECT • NO DEATH / NO JUMPSCARES</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
-        </div>
-      `;
-    } else if (tab === 'elevator_test' && TEMP_INSPECT_ENABLED) {
-      bodyHtml = `
-        <div class="horror-subcard">
-          <div class="menu-section-label" style="color:#9cd4f5;">TEMP ELEVATOR TEST • IMMORTAL</div>
-          <p class="menu-sub" style="margin:0 0 8px 0;">
-            All quests are already completed. Spawn directly in front of the unlocked exit lift to test how it works.
-          </p>
-          <div style="display:flex; flex-direction:column; gap:7px;">
-            ${LEVELS.map((lvl) => {
-              return `
-                <button class="horror-btn" data-elevator-sector="${lvl.id}">
-                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
-                  <span class="horror-btn-sub">QUESTS DONE • SPAWN AT LIFT</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
-        </div>
-      `;
-    } else if (tab === 'sectors') {
-      bodyHtml = `
-        <div class="horror-subcard">
-          <div class="menu-section-label">SELECT SECTOR</div>
-          <div style="display:flex; flex-direction:column; gap:7px;">
-            ${LEVELS.map((lvl) => {
-              const unlocked = lvl.id <= this.saveData.highestUnlockedLevel;
-              const done = this.saveData.completedLevels.includes(lvl.id);
-              return `
-                <button class="horror-btn ${unlocked ? '' : ''}" data-sector="${lvl.id}" ${
-                  unlocked ? '' : 'disabled style="opacity:0.35; cursor:not-allowed;"'
-                }>
-                  <span>SECTOR ${lvl.id} — ${lvl.name}</span>
-                  <span class="horror-btn-sub">${done ? 'CLEARED' : unlocked ? 'ENTER' : 'LOCKED'}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-          <button class="horror-btn" id="menu-back"><span>BACK</span></button>
         </div>
       `;
     } else if (tab === 'settings') {
@@ -517,6 +525,12 @@ export class GameEngine {
           })()
         : '';
 
+      const soundLabel = this.audio.isSdkMuted()
+        ? 'SOUND: MUTED (PLATFORM)'
+        : this.audio.muted
+        ? 'SOUND: OFF'
+        : 'SOUND: ON';
+
       bodyHtml = `
         <div class="horror-subcard">
           <div class="settings-scroll">
@@ -549,7 +563,19 @@ export class GameEngine {
               </div>
             </div>
 
-            <div class="menu-section-label">MOUSE SENSITIVITY</div>
+            <div class="menu-section-label">TOUCHSCREEN CONTROLS</div>
+            <div class="menu-row" id="touch-mode-buttons">
+              ${(['auto', 'on', 'off'] as TouchControlsMode[])
+                .map(
+                  (tm) =>
+                    `<button class="btn ${
+                      tm === this.saveData.touchControls ? 'active' : ''
+                    }" data-touch-mode="${tm}" style="font-size:11px;">${tm.toUpperCase()}</button>`
+                )
+                .join('')}
+            </div>
+
+            <div class="menu-section-label">LOOK SENSITIVITY</div>
             <div style="display:flex; align-items:center; gap:10px; font-size:11px; color:#aab4a4;">
               <input id="mouse-sens" type="range" min="35" max="240" value="${Math.round(
                 this.saveData.mouseSensitivity * 100
@@ -565,10 +591,10 @@ export class GameEngine {
               <label>Music <input id="vol-music" type="range" min="0" max="100" value="${Math.round(this.saveData.musicVolume * 100)}" style="width:100%"/></label>
               <label>SFX <input id="vol-sfx" type="range" min="0" max="100" value="${Math.round(this.saveData.sfxVolume * 100)}" style="width:100%"/></label>
             </div>
-            <div style="display:flex; justify-content:space-between; align-items:center;">
-              <button class="btn" id="toggle-mute-btn" style="font-size:11px;">${
-                this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON'
-              }</button>
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+              <button class="btn" id="toggle-mute-btn" style="font-size:11px;" ${
+                this.audio.isSdkMuted() ? 'disabled' : ''
+              }>${soundLabel}</button>
               <span style="font-size:10px; color:rgba(170,178,164,0.72);">Flashlight: Always On (R Range • B Spare)</span>
             </div>
 
@@ -596,6 +622,11 @@ export class GameEngine {
                 .join('')}
             </div>
             ${conflictHtml}
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:4px; padding-top:8px; border-top:1px solid rgba(160,175,155,0.14);">
+              <span style="font-size:10px; color:rgba(170,178,164,0.72);">Saved Sector: ${resumeLvl}/5 • Clears: ${completedCount}/5</span>
+              <button class="btn danger" id="reset-progress-btn" style="font-size:10px; padding:4px 9px;">RESET PROGRESS</button>
+            </div>
           </div>
           <button class="horror-btn" id="menu-back"><span>BACK</span></button>
         </div>
@@ -617,85 +648,40 @@ export class GameEngine {
       </div>
     `;
 
-    this.uiRoot.querySelector('#menu-continue')?.addEventListener('click', () => {
-      this.audio.initOnUserGesture();
-      this.isTestModeSession = false;
-      this.isInspectSafeMode = false;
-      this.isElevatorPreviewMode = false;
-      this.saveData = SaveSystem.markStartedGame(this.saveData);
-      this.startLevel(continueLvl, true);
-    });
+    if (fadeInFromBlack) {
+      const fadeCurtain = document.createElement('div');
+      fadeCurtain.className = 'menu-fade-curtain';
+      this.uiRoot.appendChild(fadeCurtain);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          fadeCurtain.style.opacity = '0';
+        });
+      });
+      window.setTimeout(() => {
+        fadeCurtain.remove();
+      }, 1580);
+    }
 
     this.uiRoot.querySelector('#menu-play')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
       this.isInspectSafeMode = false;
       this.isElevatorPreviewMode = false;
       this.encounterMemory = createEncounterMemory();
-      this.startIntro(true);
-    });
-
-    this.uiRoot.querySelector('#menu-sectors')?.addEventListener('click', () => {
-      this.showMainMenu('sectors');
-    });
-
-    this.uiRoot.querySelector('#menu-inspect')?.addEventListener('click', () => {
-      this.showMainMenu('inspect');
-    });
-
-    this.uiRoot.querySelector('#menu-elevator-test')?.addEventListener('click', () => {
-      this.showMainMenu('elevator_test');
+      if (!this.saveData.introSeen) {
+        this.startIntro(true);
+      } else {
+        this.saveData = SaveSystem.markStartedGame(this.saveData, resumeLvl);
+        this.startLevel(resumeLvl, resumeLvl === 1);
+      }
     });
 
     this.uiRoot.querySelector('#menu-settings')?.addEventListener('click', () => {
-      this.showMainMenu('settings');
-    });
-
-    this.uiRoot.querySelector('#menu-testroom')?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
-      this.isTestModeSession = true;
-      this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
-      this.isElevatorPreviewMode = false;
-      this.startLevel(0);
+      this.showMainMenu('settings');
     });
 
     this.uiRoot.querySelector('#menu-back')?.addEventListener('click', () => {
       this.showMainMenu('main');
-    });
-
-    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-inspect-sector]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!TEMP_INSPECT_ENABLED) return;
-        const lvlId = Number(btn.dataset.inspectSector);
-        this.audio.initOnUserGesture();
-        this.isTestModeSession = false;
-        this.isInspectSafeMode = true;
-        this.isElevatorPreviewMode = false;
-        this.startLevel(lvlId, false, false);
-      });
-    });
-
-    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-elevator-sector]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        if (!TEMP_INSPECT_ENABLED) return;
-        const lvlId = Number(btn.dataset.elevatorSector);
-        this.audio.initOnUserGesture();
-        this.isTestModeSession = false;
-        this.isInspectSafeMode = true;
-        this.isElevatorPreviewMode = true;
-        this.startLevel(lvlId, false, false, true);
-      });
-    });
-
-    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-sector]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const lvlId = Number(btn.dataset.sector);
-        if (lvlId > this.saveData.highestUnlockedLevel) return;
-        this.audio.initOnUserGesture();
-        this.isTestModeSession = false;
-        this.isInspectSafeMode = false;
-        this.isElevatorPreviewMode = false;
-        this.startLevel(lvlId, false);
-      });
     });
 
     this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-quality]').forEach((btn) => {
@@ -730,6 +716,18 @@ export class GameEngine {
       });
     });
 
+    this.uiRoot.querySelectorAll<HTMLButtonElement>('[data-touch-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tm = btn.dataset.touchMode as TouchControlsMode;
+        this.saveData = { ...this.saveData, touchControls: tm };
+        SaveSystem.save(this.saveData);
+        this.syncTouchControlsMode();
+        this.uiRoot
+          .querySelectorAll('[data-touch-mode]')
+          .forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
     const sensInput = this.uiRoot.querySelector('#mouse-sens') as HTMLInputElement | null;
     const sensValEl = this.uiRoot.querySelector('#mouse-sens-val');
     sensInput?.addEventListener('input', () => {
@@ -755,6 +753,7 @@ export class GameEngine {
     const muteBtn = this.uiRoot.querySelector('#toggle-mute-btn');
     muteBtn?.addEventListener('click', () => {
       this.audio.initOnUserGesture();
+      if (this.audio.isSdkMuted()) return;
       this.audio.setMuted(!this.audio.muted);
       if (muteBtn) muteBtn.textContent = this.audio.muted ? 'SOUND: OFF' : 'SOUND: ON';
     });
@@ -764,6 +763,11 @@ export class GameEngine {
       this.pendingConflict = null;
       this.saveData = SaveSystem.resetKeybinds(this.saveData);
       this.player.setKeybinds(this.saveData.keybinds);
+      this.showMainMenu('settings');
+    });
+
+    this.uiRoot.querySelector('#reset-progress-btn')?.addEventListener('click', () => {
+      this.saveData = SaveSystem.resetProgress(this.saveData);
       this.showMainMenu('settings');
     });
 
@@ -897,6 +901,7 @@ export class GameEngine {
     this.arrivalDoorProgress = fromElevator ? 0 : 1;
     this.elevatorTimer = 0;
     this.elevatorArrivalOpened = false;
+    this.elevatorAdRequested = false;
     this.currentLevel.setExitDoorOpen(0);
     this.currentLevel.setExitLockedInside(false);
     this.currentLevel.setArrivalDoorOpen(fromElevator ? 0 : 1);
@@ -941,7 +946,11 @@ export class GameEngine {
     const badgeLabel = this.isElevatorPreviewMode
       ? 'TEMP ELEVATOR TEST • IMMORTAL • QUESTS DONE'
       : undefined;
+    this.syncTouchControlsMode();
     this.hud.mountInGame(def.name, testSession, this.isInspectSafeMode, badgeLabel);
+    if (def.id > 0) {
+      crazyGames.setSectorContext(def.id, def.name);
+    }
     if (testSession) {
       this.mountTestControlsBar();
       if (!fromElevator) {
@@ -993,6 +1002,7 @@ export class GameEngine {
     } else {
       this.player.setEnabled(true);
       this.mode = 'playing';
+      crazyGames.gameplayStart();
     }
   }
 
@@ -1363,6 +1373,14 @@ export class GameEngine {
 
   private cleanupLevel(): void {
     this.audio.stopElevatorRideHum();
+    if (this.deathBlackoutTimeout) {
+      window.clearTimeout(this.deathBlackoutTimeout);
+      this.deathBlackoutTimeout = 0;
+    }
+    if (this.deathBlackoutCurtain) {
+      this.deathBlackoutCurtain.remove();
+      this.deathBlackoutCurtain = null;
+    }
     if (this.intro) {
       this.intro.dispose();
       this.intro = null;
@@ -1417,10 +1435,12 @@ export class GameEngine {
   }
 
   private togglePause(): void {
+    if (this.adPaused) return;
     if (document.getElementById('lore-modal')) return;
     if (this.mode === 'playing') {
       this.mode = 'paused';
       this.player.setEnabled(false);
+      crazyGames.gameplayStop();
       const overlay = document.createElement('div');
       overlay.className = 'menu-overlay interactive';
       overlay.id = 'pause-overlay';
@@ -1440,6 +1460,7 @@ export class GameEngine {
         overlay.remove();
         this.mode = 'playing';
         this.player.setEnabled(true);
+        crazyGames.gameplayStart();
       });
       overlay.querySelector('#restart-btn')?.addEventListener('click', () => {
         overlay.remove();
@@ -1453,6 +1474,7 @@ export class GameEngine {
       this.uiRoot.querySelector('#pause-overlay')?.remove();
       this.mode = 'playing';
       this.player.setEnabled(true);
+      crazyGames.gameplayStart();
     }
   }
 
@@ -1683,38 +1705,50 @@ export class GameEngine {
     {
       text: 'You made it out alive.',
       style: 'lead',
-      charDelay: 0.042,
-      pauseAfter: 0.75,
+      charDelay: 0.04,
+      pauseAfter: 0.72,
     },
     {
-      text: 'The surface lift finally stopped, and cold morning air filled the corridor.',
-      style: 'story',
-      charDelay: 0.03,
-      pauseAfter: 0.65,
-    },
-    {
-      text: 'For days, you tried to forget the yellow halls, the flooded stairs, and the footsteps that never belonged to you.',
+      text: 'The surface lift finally stopped, and cold morning air filled the empty stairwell.',
       style: 'story',
       charDelay: 0.027,
+      pauseAfter: 0.62,
+    },
+    {
+      text: 'Weeks passed. You changed your locks, kept every lamp burning through the night, and stopped answering the door.',
+      style: 'story',
+      charDelay: 0.024,
+      pauseAfter: 0.68,
+    },
+    {
+      text: 'For days, you tried to forget the damp yellow halls, the flooded stairs, and the footsteps that never belonged to you.',
+      style: 'story',
+      charDelay: 0.024,
+      pauseAfter: 0.68,
+    },
+    {
+      text: 'You told yourself whatever lived in Sub-Level 00 was still sealed below—trapped behind rusted steel and dead breakers.',
+      style: 'story',
+      charDelay: 0.025,
+      pauseAfter: 0.85,
+    },
+    {
+      text: 'But tonight, the hallway bulb outside your room began to flicker in three-beat intervals.',
+      style: 'but',
+      charDelay: 0.029,
       pauseAfter: 0.75,
     },
     {
-      text: 'You told yourself it was still trapped below—locked behind the steel doors of Floor 00.',
-      style: 'story',
-      charDelay: 0.029,
-      pauseAfter: 0.9,
-    },
-    {
-      text: 'But tonight, the hallway light outside your room began to flicker, and a familiar rhythm stopped right outside your door.',
+      text: 'A tall silhouette paused beyond the frosted glass, tilted its head, and hummed a familiar tune right outside your door.',
       style: 'but',
-      charDelay: 0.033,
+      charDelay: 0.028,
       pauseAfter: 0.95,
     },
     {
       text: "Don't look back.",
       style: 'creepy',
       charDelay: 0.068,
-      pauseAfter: 0.85,
+      pauseAfter: 0.9,
     },
   ];
 
@@ -1722,6 +1756,9 @@ export class GameEngine {
     this.mode = 'ending';
     this.elevatorPhase = 'none';
     this.audio.stopElevatorRideHum();
+    crazyGames.gameplayStop();
+    crazyGames.reportCompletion(100);
+    crazyGames.happytime();
     this.player.setEnabled(false);
     if (document.pointerLockElement) {
       document.exitPointerLock?.();
@@ -1916,8 +1953,8 @@ export class GameEngine {
     }
 
     if (this.endingPhase === 'out_black') {
-      if (this.endingTimer >= 0.3) {
-        this.showMainMenu('main');
+      if (this.endingTimer >= 2.0) {
+        this.showMainMenu('main', true);
       }
     }
   }
@@ -1929,6 +1966,7 @@ export class GameEngine {
     }
     if (!this.directorHooks || this.mode === 'jumpscare' || this.mode === 'caught') return;
     this.mode = 'jumpscare';
+    crazyGames.gameplayStop();
     this.jumpscareTimer = 0;
     this.jumpscareDuration = 1.15;
     this.jumpscareVariant =
@@ -2092,30 +2130,77 @@ export class GameEngine {
 
     const restartLevelId = this.currentLevel?.definition.id ?? this.selectedLevel;
     const levelTitle = this.currentLevel?.definition.name ?? 'the dark';
+    if (!this.isTestModeSession && !this.isInspectSafeMode) {
+      this.saveData = SaveSystem.incrementDeathCount(this.saveData);
+    }
+    const triggerDeathAd =
+      !this.isTestModeSession &&
+      !this.isInspectSafeMode &&
+      this.saveData.deathCount > 0 &&
+      this.saveData.deathCount % 5 === 0;
 
-    const overlay = document.createElement('div');
-    overlay.className = 'menu-overlay interactive';
-    overlay.innerHTML = `
-      <div class="horror-subcard" style="width:min(440px,90vw); padding:26px; border-color:rgba(165,55,48,0.45);">
-        <div class="menu-section-label" style="color:#a8554f;">SIGNAL LOST</div>
-        <div class="horror-title" style="font-size:30px; color:#d26862;">GAME OVER</div>
-        <p class="menu-sub" style="margin:0;">
-          The Green Entity caught you in <strong>${levelTitle}</strong>.<br/>
-          Retrying will restart this sector while keeping your cleared progress.
-        </p>
-        <div class="menu-actions" style="margin-top:6px;">
-          <button class="horror-btn primary" id="retry-btn"><span>RETRY ${restartLevelId === 0 ? 'TEST ROOM' : `SECTOR ${restartLevelId}`}</span></button>
-          <button class="horror-btn" id="menu-btn"><span>MAIN MENU</span></button>
+    // Brief solid blackout cut after the scare; every 5th death triggers a CrazyGames midgame ad break
+    const blackCurtain = document.createElement('div');
+    blackCurtain.className = 'ending-curtain';
+    blackCurtain.style.zIndex = '47';
+    this.uiRoot.appendChild(blackCurtain);
+    this.deathBlackoutCurtain = blackCurtain;
+
+    const showGameOverCard = () => {
+      if (this.mode !== 'caught') return;
+      if (this.deathBlackoutCurtain) {
+        this.deathBlackoutCurtain.remove();
+        this.deathBlackoutCurtain = null;
+      }
+
+      const overlay = document.createElement('div');
+      overlay.className = 'menu-overlay interactive';
+      overlay.innerHTML = `
+        <div class="horror-subcard" style="width:min(440px,90vw); padding:26px; border-color:rgba(165,55,48,0.45);">
+          <div class="menu-section-label" style="color:#a8554f;">SIGNAL LOST</div>
+          <div class="horror-title" style="font-size:30px; color:#d26862;">GAME OVER</div>
+          <p class="menu-sub" style="margin:0;">
+            The Green Entity caught you in <strong>${levelTitle}</strong>.<br/>
+            Retrying will restart this sector while keeping your cleared progress.
+          </p>
+          <div class="menu-actions" style="margin-top:6px;">
+            <button class="horror-btn primary" id="retry-btn"><span>RETRY ${restartLevelId === 0 ? 'TEST ROOM' : `SECTOR ${restartLevelId}`}</span></button>
+            <button class="horror-btn" id="menu-btn"><span>MAIN MENU</span></button>
+          </div>
         </div>
-      </div>
-    `;
-    this.uiRoot.appendChild(overlay);
-    overlay.querySelector('#retry-btn')?.addEventListener('click', () => {
-      this.startLevel(restartLevelId, false);
-    });
-    overlay.querySelector('#menu-btn')?.addEventListener('click', () => {
-      this.showMainMenu();
-    });
+      `;
+      this.uiRoot.appendChild(overlay);
+      overlay.querySelector('#retry-btn')?.addEventListener('click', () => {
+        this.audio.initOnUserGesture();
+        this.startLevel(restartLevelId, false);
+      });
+      overlay.querySelector('#menu-btn')?.addEventListener('click', () => {
+        this.audio.initOnUserGesture();
+        this.showMainMenu();
+      });
+    };
+
+    this.deathBlackoutTimeout = window.setTimeout(() => {
+      this.deathBlackoutTimeout = 0;
+      if (this.mode !== 'caught') return;
+      if (triggerDeathAd) {
+        crazyGames.requestMidgameAd({
+          onAdStart: () => {
+            this.adPaused = true;
+            this.audio.setAdMuted(true);
+            this.player.setEnabled(false);
+          },
+          onAdEnd: () => {
+            this.adPaused = false;
+            this.audio.setAdMuted(false);
+            this.lastTime = performance.now();
+            showGameOverCard();
+          },
+        });
+      } else {
+        showGameOverCard();
+      }
+    }, 550);
   }
 
   private handleCaught(directJumpscare = false): void {
@@ -2334,15 +2419,31 @@ export class GameEngine {
       if (t >= 1.65 && this.elevatorCurtain) {
         this.elevatorCurtain.style.opacity = '1';
       }
-      if (t >= 2.38) {
+      if (t >= 2.38 && !this.elevatorAdRequested) {
+        this.elevatorAdRequested = true;
         this.camera.rotation.z = 0;
         this.audio.stopElevatorRideHum();
+        crazyGames.gameplayStop();
         const lvlId = this.currentLevel.definition.id;
         if (lvlId >= 1 && lvlId < LEVELS.length) {
           if (!this.isTestModeSession && !this.isInspectSafeMode) {
             this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
+            crazyGames.reportCompletion(Math.round((lvlId / LEVELS.length) * 100));
+            crazyGames.happytime();
           }
-          this.startLevel(lvlId + 1, false, true);
+          crazyGames.requestMidgameAd({
+            onAdStart: () => {
+              this.adPaused = true;
+              this.audio.setAdMuted(true);
+              this.player.setEnabled(false);
+            },
+            onAdEnd: () => {
+              this.adPaused = false;
+              this.audio.setAdMuted(false);
+              this.lastTime = performance.now();
+              this.startLevel(lvlId + 1, false, true);
+            },
+          });
         } else if (lvlId >= LEVELS.length) {
           if (!this.isTestModeSession && !this.isInspectSafeMode) {
             this.saveData = SaveSystem.markLevelCompleted(this.saveData, lvlId);
@@ -2379,6 +2480,7 @@ export class GameEngine {
         this.elevatorPhase = 'none';
         this.mode = 'playing';
         this.player.setEnabled(true);
+        crazyGames.gameplayStart();
         this.hud.showSubtitle(this.currentLevel.definition.subtitle, 3200);
       }
     }
@@ -2387,6 +2489,10 @@ export class GameEngine {
   private loop = (): void => {
     this.animId = requestAnimationFrame(this.loop);
     if (this.mode === 'showcase') return;
+    if (this.adPaused) {
+      this.lastTime = performance.now();
+      return;
+    }
 
     const now = performance.now();
     const dt = Math.min((now - this.lastTime) / 1000, 0.05);
@@ -2419,6 +2525,7 @@ export class GameEngine {
         this.camera.rotation.z = 0;
         this.mode = 'playing';
         this.player.setEnabled(true);
+        crazyGames.gameplayStart();
       }
       return;
     }
@@ -2588,7 +2695,14 @@ export class GameEngine {
         prompt = 'Walk inside the elevator';
       }
 
-      this.hud.update(snapshot, this.pacing, this.flashlight.getRangeLabel(), prompt);
+      this.hud.update(
+        snapshot,
+        this.pacing,
+        this.flashlight.getRangeLabel(),
+        prompt,
+        this.player.getTouchSprint(),
+        this.player.getTouchCrouch()
+      );
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -2598,6 +2712,15 @@ export class GameEngine {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('keydown', this.onPauseKeyDown);
+    window.removeEventListener('pointerdown', this.onGlobalPointerDown, true);
+    window.removeEventListener('touchend', this.onGlobalAudioUnlock, true);
+    window.removeEventListener('click', this.onGlobalAudioUnlock, true);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    this.canvas.removeEventListener('contextmenu', this.onPreventContextMenu);
+    this.uiRoot.removeEventListener('contextmenu', this.onPreventContextMenu);
+    this.platformMuteUnsub?.();
+    this.platformMuteUnsub = null;
+    crazyGames.dispose();
     this.showcase?.dispose();
     this.cleanupLevel();
     this.player.dispose();

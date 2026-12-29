@@ -25,21 +25,159 @@ export class AudioEngine {
   private introTrackTempo = 1.0;
   private introTrackFade = 1.0;
 
+  private introFallbackEl: HTMLAudioElement | null = null;
+  private introFallbackBlessed = false;
+  private introFallbackPlaying = false;
+
   private started = false;
   private ambientClankTimer = 9;
   private danceBeatTimer = 0;
   private playerStepParity = false;
   muted = false;
+  private sdkMuted = false;
+  private adMuted = false;
+  private hiddenMuted = false;
   masterVolume = 0.78;
   musicVolume = 0.75;
   sfxVolume = 0.85;
 
-  initOnUserGesture(): void {
-    if (this.started) {
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+  get isEffectivelyMuted(): boolean {
+    return this.muted || this.sdkMuted || this.adMuted || this.hiddenMuted;
+  }
+
+  isSdkMuted(): boolean {
+    return this.sdkMuted;
+  }
+
+  isRunning(): boolean {
+    return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  private refreshMasterOutput(): void {
+    const muteNow = this.isEffectivelyMuted;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(
+        muteNow ? 0 : this.masterVolume,
+        this.ctx.currentTime,
+        0.03
+      );
+    }
+    if (this.introFallbackEl) {
+      if (this.introFallbackPlaying) {
+        this.introFallbackEl.muted = muteNow;
+        this.introFallbackEl.volume = muteNow
+          ? 0
+          : Math.max(0, Math.min(1, this.masterVolume * this.musicVolume * 0.72 * this.introTrackFade));
+      } else {
+        this.introFallbackEl.muted = true;
       }
+    }
+  }
+
+  setSdkMuted(muted: boolean): void {
+    this.sdkMuted = muted;
+    this.refreshMasterOutput();
+  }
+
+  setAdMuted(muted: boolean): void {
+    this.adMuted = muted;
+    this.refreshMasterOutput();
+  }
+
+  setVisibilityMuted(hidden: boolean): void {
+    this.hiddenMuted = hidden;
+    this.refreshMasterOutput();
+    if (!hidden && this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  }
+
+  private ensureIntroFallbackEl(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.introFallbackEl) {
+      const el = new Audio(introDanceUrl);
+      el.preload = 'auto';
+      el.loop = true;
+      el.setAttribute('playsinline', '');
+      const anyEl = el as unknown as {
+        preservesPitch?: boolean;
+        mozPreservesPitch?: boolean;
+        webkitPreservesPitch?: boolean;
+      };
+      anyEl.preservesPitch = false;
+      anyEl.mozPreservesPitch = false;
+      anyEl.webkitPreservesPitch = false;
+      this.introFallbackEl = el;
+    }
+    return this.introFallbackEl;
+  }
+
+  private unlockIosAudioSession(): void {
+    try {
+      const nav = navigator as unknown as { audioSession?: { type: string } };
+      if (nav?.audioSession && nav.audioSession.type !== 'playback') {
+        nav.audioSession.type = 'playback';
+      }
+    } catch {
+      // Ignore unsupported audioSession API
+    }
+  }
+
+  private playSilentUnlockPulse(): void {
+    if (!this.ctx) return;
+    try {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      const silentBuf = this.ctx.createBuffer(1, 1, 22050);
+      const src = this.ctx.createBufferSource();
+      src.buffer = silentBuf;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore gesture unlock errors
+    }
+  }
+
+  private blessIntroFallbackOnGesture(): void {
+    const el = this.ensureIntroFallbackEl();
+    if (!el || this.introFallbackBlessed) return;
+    this.introFallbackBlessed = true;
+    try {
+      el.muted = true;
+      el.volume = 0;
+      const p = el.play();
+      if (p && typeof p.then === 'function') {
+        void p
+          .then(() => {
+            if (!this.introFallbackPlaying) {
+              el.pause();
+              el.currentTime = 0;
+            }
+          })
+          .catch(() => {
+            this.introFallbackBlessed = false;
+          });
+      }
+    } catch {
+      this.introFallbackBlessed = false;
+    }
+  }
+
+  initOnUserGesture(): void {
+    this.unlockIosAudioSession();
+    this.blessIntroFallbackOnGesture();
+
+    if (this.started) {
+      this.playSilentUnlockPulse();
       void this.ensureIntroTrackLoaded();
+      if (this.introTrackWanted && !this.introTrackSource) {
+        this.updateIntroDanceTrack(
+          this.introTrackOffset,
+          this.introTrackTempo,
+          this.introTrackFade
+        );
+      }
       return;
     }
 
@@ -49,6 +187,9 @@ export class AudioEngine {
     if (!AudioCtx) return;
 
     this.ctx = new AudioCtx();
+    void this.ctx.resume().catch(() => {});
+    this.playSilentUnlockPulse();
+
     const limiter = this.ctx.createDynamicsCompressor();
     limiter.threshold.value = -9;
     limiter.knee.value = 10;
@@ -58,7 +199,7 @@ export class AudioEngine {
     limiter.connect(this.ctx.destination);
 
     this.masterGain = this.ctx.createGain();
-    this.masterGain.gain.value = this.muted ? 0 : this.masterVolume;
+    this.masterGain.gain.value = this.isEffectivelyMuted ? 0 : this.masterVolume;
     this.masterGain.connect(limiter);
 
     this.musicGain = this.ctx.createGain();
@@ -94,11 +235,9 @@ export class AudioEngine {
     this.masterVolume = Math.max(0, Math.min(1, master));
     this.musicVolume = Math.max(0, Math.min(1, music));
     this.sfxVolume = Math.max(0, Math.min(1, sfx));
+    this.refreshMasterOutput();
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    if (this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(this.muted ? 0 : this.masterVolume, now, 0.05);
-    }
     if (this.musicGain) {
       this.musicGain.gain.setTargetAtTime(this.musicVolume, now, 0.05);
     }
@@ -109,13 +248,7 @@ export class AudioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        muted ? 0 : this.masterVolume,
-        this.ctx.currentTime,
-        0.05
-      );
-    }
+    this.refreshMasterOutput();
   }
 
   private startAmbientLayer(): void {
@@ -229,7 +362,7 @@ export class AudioEngine {
   }
 
   private playDancePulse(distance: number): void {
-    if (!this.ctx || !this.musicGain || this.muted) return;
+    if (!this.ctx || !this.musicGain || this.isEffectivelyMuted) return;
     const atten = Math.max(0.05, 1 - distance / 22);
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -247,7 +380,7 @@ export class AudioEngine {
   }
 
   playStareSound(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     // Subtle neck-turn creak/breath
@@ -281,7 +414,7 @@ export class AudioEngine {
   }
 
   private playDistantIndustrialGroan(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
@@ -307,7 +440,7 @@ export class AudioEngine {
   }
 
   playFlashlightClick(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -328,7 +461,7 @@ export class AudioEngine {
     surface: FootstepSurface = 'office',
     onStairs = false
   ): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -457,7 +590,7 @@ export class AudioEngine {
   }
 
   playPickup(kind: 'battery' | 'fuse'): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -473,7 +606,7 @@ export class AudioEngine {
   }
 
   playEntityStep(distance: number): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const atten = Math.max(0, 1 - distance / 20);
     if (atten <= 0.04) return;
     const now = this.ctx.currentTime;
@@ -494,7 +627,7 @@ export class AudioEngine {
   }
 
   playNearbyRoomSteps(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const count = 3 + Math.floor(Math.random() * 2);
     for (let i = 0; i < count; i++) {
@@ -519,7 +652,7 @@ export class AudioEngine {
   }
 
   playBehindWhisperCue(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     const src = this.ctx.createBufferSource();
@@ -542,7 +675,7 @@ export class AudioEngine {
   }
 
   playObserveCue(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const notes = [415.3, 392.0, 311.1];
     notes.forEach((freq, idx) => {
@@ -563,7 +696,7 @@ export class AudioEngine {
   }
 
   playChaseStart(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     for (const freq of [110, 116.5, 311, 622]) {
@@ -582,7 +715,7 @@ export class AudioEngine {
   }
 
   playPreJumpscareCue(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -599,7 +732,7 @@ export class AudioEngine {
   }
 
   playScareSting(intense = false): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -664,7 +797,7 @@ export class AudioEngine {
   }
 
   private playFormantScream(variant: number, duration: number, intensity: number): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
     const v = ((variant % 3) + 3) % 3;
@@ -796,7 +929,7 @@ export class AudioEngine {
   }
 
   playFlickerCrackle(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -815,7 +948,7 @@ export class AudioEngine {
   private introBeatIdx = 0;
 
   private playOriginalDanceNote(distance: number, tempo: number): void {
-    if (!this.ctx || !this.musicGain || this.muted) return;
+    if (!this.ctx || !this.musicGain || this.isEffectivelyMuted) return;
     const atten = Math.max(0.08, 1 - distance / 24);
     const now = this.ctx.currentTime;
     const pitchScale = 0.48 + 0.52 * Math.max(0.12, Math.min(1.0, tempo));
@@ -884,10 +1017,63 @@ export class AudioEngine {
     this.introTrackTempo = clampedTempo;
     this.introTrackFade = clampedFade;
 
-    if (!this.ctx || !this.musicGain || this.muted) return;
-    if (!this.introTrackBuffer) {
-      void this.ensureIntroTrackLoaded();
+    if (this.isEffectivelyMuted) {
+      if (this.introFallbackEl && this.introFallbackPlaying) {
+        this.introFallbackEl.muted = true;
+        this.introFallbackEl.volume = 0;
+      }
       return;
+    }
+
+    const canUseWebAudio =
+      Boolean(this.ctx && this.musicGain && this.introTrackBuffer && this.ctx.state === 'running');
+
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    if (this.ctx && !this.introTrackBuffer) {
+      void this.ensureIntroTrackLoaded();
+    }
+
+    if (!canUseWebAudio || !this.ctx || !this.musicGain || !this.introTrackBuffer) {
+      // Mobile fallback: drive blessed HTMLAudioElement so intro music always plays on phones/tablets
+      const el = this.ensureIntroFallbackEl();
+      if (el) {
+        const vol = Math.max(
+          0,
+          Math.min(1, this.masterVolume * this.musicVolume * 0.72 * clampedFade)
+        );
+        el.muted = false;
+        el.volume = vol;
+        el.playbackRate = clampedTempo;
+        if (!this.introFallbackPlaying) {
+          this.introFallbackPlaying = true;
+          try {
+            if (Number.isFinite(el.duration) && el.duration > 0.2) {
+              el.currentTime = ((offsetSec % el.duration) + el.duration) % el.duration;
+            }
+          } catch {
+            // Ignore seek before metadata ready
+          }
+          const p = el.play();
+          if (p && typeof p.catch === 'function') {
+            void p.catch(() => {
+              this.introFallbackPlaying = false;
+            });
+          }
+        }
+      }
+      return;
+    }
+
+    // Web Audio buffer is ready & running — silence fallback element if it started first
+    if (this.introFallbackEl && this.introFallbackPlaying) {
+      this.introFallbackPlaying = false;
+      try {
+        this.introFallbackEl.pause();
+      } catch {
+        // ignore
+      }
     }
 
     const now = this.ctx.currentTime;
@@ -932,6 +1118,15 @@ export class AudioEngine {
 
   stopIntroDanceTrack(hard = false): void {
     this.introTrackWanted = false;
+    if (this.introFallbackEl) {
+      this.introFallbackPlaying = false;
+      try {
+        this.introFallbackEl.pause();
+        this.introFallbackEl.currentTime = 0;
+      } catch {
+        // ignore
+      }
+    }
     const src = this.introTrackSource;
     const gain = this.introTrackGain;
     const filter = this.introTrackFilter;
@@ -1024,7 +1219,7 @@ export class AudioEngine {
   }
 
   playIntroFlashBang(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     // Sharp electrical arc + breaker snap
@@ -1057,7 +1252,7 @@ export class AudioEngine {
 
   playIntroMusicCut(): void {
     this.stopIntroDanceTrack(true);
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -1075,7 +1270,7 @@ export class AudioEngine {
   }
 
   playIntroSting(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     const sub = this.ctx.createOscillator();
@@ -1104,7 +1299,7 @@ export class AudioEngine {
   }
 
   playWakeUpSound(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     // Soft startled breath / fabric rustle waking on the office floor
@@ -1141,7 +1336,7 @@ export class AudioEngine {
   }
 
   playAppearanceCue(kind: 'still' | 'headturn' | 'corner'): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     if (kind === 'still') {
@@ -1190,7 +1385,7 @@ export class AudioEngine {
   }
 
   playChargeRush(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
 
     const src = this.ctx.createBufferSource();
@@ -1211,7 +1406,7 @@ export class AudioEngine {
   }
 
   playBlackoutCut(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     const now = this.ctx.currentTime;
     const sub = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -1230,7 +1425,7 @@ export class AudioEngine {
    * Creepy slow wooden/hinge door creaking open somewhere nearby in the dark building.
    */
   playCreakingDoor(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -1293,7 +1488,7 @@ export class AudioEngine {
    * Distant echoing metal scrape down an unseen corridor.
    */
   playDistantMetalScrape(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -1320,7 +1515,7 @@ export class AudioEngine {
    * Soft eerie inhuman breath / whisper behind the walls.
    */
   playEerieWhisperBreath(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -1347,7 +1542,7 @@ export class AudioEngine {
   private elevatorHumGain: GainNode | null = null;
 
   playElevatorDing(): void {
-    if (!this.ctx || !this.sfxGain || this.muted) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
     const notes = [880, 659.25];
@@ -1369,7 +1564,7 @@ export class AudioEngine {
   }
 
   playElevatorDoors(opening: boolean): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
     const dur = opening ? 0.6 : 1.35;
@@ -1411,7 +1606,7 @@ export class AudioEngine {
   }
 
   playElevatorSlam(): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
 
@@ -1455,7 +1650,7 @@ export class AudioEngine {
   }
 
   startElevatorRideHum(): void {
-    if (!this.ctx || !this.sfxGain || this.muted || this.elevatorHumOsc) return;
+    if (!this.ctx || !this.sfxGain || this.isEffectivelyMuted || this.elevatorHumOsc) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
@@ -1499,7 +1694,7 @@ export class AudioEngine {
    * or a heavier mechanical carriage-return shift click between lines.
    */
   playTypewriterKey(isCarriageReturn = false): void {
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.muted) return;
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer || this.isEffectivelyMuted) return;
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     const now = this.ctx.currentTime;
     const pitchJitter = 0.92 + Math.random() * 0.16;

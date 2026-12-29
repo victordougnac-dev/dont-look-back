@@ -51,6 +51,12 @@ export class PlayerController {
   private canvas: HTMLCanvasElement;
   private enabled = false;
   private disablePointerLock = false;
+  private touchInputMode = false;
+  private touchMoveForward = 0;
+  private touchMoveRight = 0;
+  private touchSprint = false;
+  private touchCrouch = false;
+  private activeDragPointerId: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -83,6 +89,7 @@ export class PlayerController {
     window.addEventListener('blur', this.handleWindowBlur);
     canvas.addEventListener('pointerdown', this.handlePointerDown);
     window.addEventListener('pointerup', this.handlePointerUp);
+    window.addEventListener('pointercancel', this.handlePointerUp);
     window.addEventListener('pointermove', this.handlePointerMove);
     canvas.addEventListener('wheel', this.handleWheel, { passive: true });
   }
@@ -94,6 +101,65 @@ export class PlayerController {
 
   setMouseSensitivity(sens: number): void {
     this.mouseSensitivity = THREE.MathUtils.clamp(sens, 0.35, 2.4);
+  }
+
+  setTouchInputMode(enabled: boolean): void {
+    this.touchInputMode = enabled;
+    if (!enabled) {
+      this.touchMoveForward = 0;
+      this.touchMoveRight = 0;
+      this.touchSprint = false;
+      this.touchCrouch = false;
+    } else if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+  }
+
+  setTouchJoystick(moveRight: number, moveForward: number): void {
+    this.touchMoveRight = THREE.MathUtils.clamp(moveRight, -1, 1);
+    this.touchMoveForward = THREE.MathUtils.clamp(moveForward, -1, 1);
+  }
+
+  setTouchSprint(active: boolean): boolean {
+    this.touchSprint = active;
+    if (active) this.touchCrouch = false;
+    return this.touchSprint;
+  }
+
+  getTouchSprint(): boolean {
+    return this.touchSprint;
+  }
+
+  setTouchCrouch(active: boolean): boolean {
+    this.touchCrouch = active;
+    if (active) this.touchSprint = false;
+    return this.touchCrouch;
+  }
+
+  getTouchCrouch(): boolean {
+    return this.touchCrouch;
+  }
+
+  triggerInteract(): void {
+    if (!this.enabled) return;
+    this.onInteract?.();
+  }
+
+  triggerCycleFlashlightRange(): void {
+    if (!this.enabled) return;
+    this.onCycleFlashlightRange?.(1);
+  }
+
+  triggerUseBattery(): void {
+    if (!this.enabled) return;
+    this.onUseBattery?.();
+  }
+
+  addLookDelta(dx: number, dy: number): void {
+    if (!this.enabled) return;
+    const sens = 0.0052 * this.mouseSensitivity;
+    this.yaw -= dx * sens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.32, 1.32);
   }
 
   private isCodeBoundToAny(code: string, exclude?: KeybindAction): boolean {
@@ -113,7 +179,10 @@ export class PlayerController {
       }
     } else {
       this.keys.clear();
+      this.touchMoveForward = 0;
+      this.touchMoveRight = 0;
       this.isDragging = false;
+      this.activeDragPointerId = null;
       if (document.pointerLockElement === this.canvas) {
         document.exitPointerLock?.();
       }
@@ -128,6 +197,10 @@ export class PlayerController {
     this.stamina = 100;
     this.health = 1;
     this.noiseLevel = 0;
+    this.touchMoveForward = 0;
+    this.touchMoveRight = 0;
+    this.touchSprint = false;
+    this.touchCrouch = false;
     this.sigMoveKeyPresses = 0;
     this.sigDirectionChanges = 0;
     this.sigStartStops = 0;
@@ -163,7 +236,10 @@ export class PlayerController {
 
   private handleWindowBlur = (): void => {
     this.keys.clear();
+    this.touchMoveForward = 0;
+    this.touchMoveRight = 0;
     this.isDragging = false;
+    this.activeDragPointerId = null;
   };
 
   private handleKeyDown = (e: KeyboardEvent): void => {
@@ -214,6 +290,7 @@ export class PlayerController {
 
   private handlePointerDown = (e: PointerEvent): void => {
     if (!this.enabled) return;
+    if (this.touchInputMode && e.pointerType === 'touch') return;
     try {
       window.focus();
       this.canvas.focus({ preventScroll: true });
@@ -221,6 +298,7 @@ export class PlayerController {
       // ignore focus restrictions
     }
     this.isDragging = true;
+    this.activeDragPointerId = e.pointerId;
     this.lastPointerX = e.clientX;
     this.lastPointerY = e.clientY;
     try {
@@ -230,6 +308,8 @@ export class PlayerController {
     }
     if (
       !this.disablePointerLock &&
+      !this.touchInputMode &&
+      e.pointerType !== 'touch' &&
       document.pointerLockElement !== this.canvas &&
       this.canvas.requestPointerLock
     ) {
@@ -247,7 +327,9 @@ export class PlayerController {
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    if (this.activeDragPointerId !== null && e.pointerId !== this.activeDragPointerId) return;
     this.isDragging = false;
+    this.activeDragPointerId = null;
     try {
       if (this.canvas.hasPointerCapture?.(e.pointerId)) {
         this.canvas.releasePointerCapture(e.pointerId);
@@ -265,12 +347,15 @@ export class PlayerController {
     if (document.pointerLockElement === this.canvas) {
       dx = e.movementX;
       dy = e.movementY;
-    } else if (this.isDragging) {
+    } else if (
+      this.isDragging &&
+      (this.activeDragPointerId === null || e.pointerId === this.activeDragPointerId)
+    ) {
       dx = e.clientX - this.lastPointerX;
       dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
-      sens = 0.0044 * this.mouseSensitivity;
+      sens = (e.pointerType === 'touch' ? 0.0052 : 0.0044) * this.mouseSensitivity;
     } else {
       return;
     }
@@ -320,15 +405,21 @@ export class PlayerController {
       moveRight -= 1;
     }
 
-    this.isMoving = moveForward !== 0 || moveRight !== 0;
-    this.isCrouching = this.keys.has(this.keybinds.crouch);
+    // Virtual joystick uses identical directional normalization so touch walk & sprint match PC 1:1
+    if (Math.hypot(this.touchMoveRight, this.touchMoveForward) > 0.14) {
+      moveForward += this.touchMoveForward;
+      moveRight += this.touchMoveRight;
+    }
+
+    this.isMoving = Math.hypot(moveForward, moveRight) > 0.14;
+    this.isCrouching = this.keys.has(this.keybinds.crouch) || this.touchCrouch;
+    const keySprint =
+      this.keys.has(this.keybinds.sprint) ||
+      (this.keybinds.sprint === 'ShiftLeft' &&
+        this.keys.has('ShiftRight') &&
+        !this.isCodeBoundToAny('ShiftRight'));
     const wantsSprint =
-      (this.keys.has(this.keybinds.sprint) ||
-        (this.keybinds.sprint === 'ShiftLeft' &&
-          this.keys.has('ShiftRight') &&
-          !this.isCodeBoundToAny('ShiftRight'))) &&
-      this.isMoving &&
-      !this.isCrouching;
+      (keySprint || this.touchSprint) && this.isMoving && !this.isCrouching;
 
     if (wantsSprint && this.stamina > 2) {
       this.isSprinting = true;
@@ -477,6 +568,7 @@ export class PlayerController {
     window.removeEventListener('blur', this.handleWindowBlur);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     window.removeEventListener('pointerup', this.handlePointerUp);
+    window.removeEventListener('pointercancel', this.handlePointerUp);
     window.removeEventListener('pointermove', this.handlePointerMove);
     this.canvas.removeEventListener('wheel', this.handleWheel);
   }

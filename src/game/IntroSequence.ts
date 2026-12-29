@@ -236,14 +236,14 @@ export class IntroSequence {
 
     this.audioHintEl = document.createElement('div');
     this.audioHintEl.className = 'intro-audio-hint';
-    this.audioHintEl.textContent = 'Click anywhere to enable sound';
+    this.audioHintEl.textContent = 'Tap or click anywhere to enable sound';
     this.overlay.appendChild(this.audioHintEl);
 
     this.uiRoot.appendChild(this.overlay);
 
     this.pointerHandler = () => {
       this.audio.initOnUserGesture();
-      if (this.audioHintEl) {
+      if (this.audioHintEl && (this.audio.isRunning() || this.briefingStep > 0)) {
         this.audioHintEl.style.opacity = '0';
       }
     };
@@ -263,6 +263,8 @@ export class IntroSequence {
     };
 
     window.addEventListener('pointerdown', this.pointerHandler);
+    window.addEventListener('touchend', this.pointerHandler, { passive: true });
+    window.addEventListener('click', this.pointerHandler);
     window.addEventListener('keydown', this.keyHandler);
   }
 
@@ -507,7 +509,7 @@ export class IntroSequence {
             Use Safe Rooms to recover stamina and plan your route — you have only ONE LIFE per attempt.
           </p>
           <div class="briefing-footer">
-            <button class="briefing-space-btn" id="briefing-next-btn" style="border-color:rgba(116,218,172,0.7); background:rgba(61,145,139,0.24); color:#d8fff2;">PRESS [SPACE] TO START →</button>
+            <button class="briefing-space-btn" id="briefing-next-btn" style="border-color:rgba(116,218,172,0.7); background:rgba(61,145,139,0.24); color:#d8fff2;">TAP OR PRESS [SPACE] TO START →</button>
           </div>
         </div>
       `;
@@ -515,13 +517,29 @@ export class IntroSequence {
 
     (document.activeElement as HTMLElement | null)?.blur?.();
     const btn = this.briefingEl.querySelector('#briefing-next-btn') as HTMLButtonElement | null;
-    btn?.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      btn.blur();
-      this.audio.initOnUserGesture();
-      this.advanceBriefing();
-    });
+    if (btn) {
+      let handledTouch = false;
+      const triggerAdvance = (e: Event) => {
+        e.preventDefault();
+        e.stopPropagation();
+        btn.blur();
+        this.audio.initOnUserGesture();
+        this.advanceBriefing();
+      };
+      btn.addEventListener('touchend', (e) => {
+        handledTouch = true;
+        triggerAdvance(e);
+      });
+      btn.addEventListener('click', (e) => {
+        if (handledTouch) {
+          handledTouch = false;
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        triggerAdvance(e);
+      });
+    }
   }
 
   private advanceBriefing(): void {
@@ -794,6 +812,8 @@ export class IntroSequence {
   dispose(): void {
     this.audio.stopIntroDanceTrack(false);
     window.removeEventListener('pointerdown', this.pointerHandler);
+    window.removeEventListener('touchend', this.pointerHandler);
+    window.removeEventListener('click', this.pointerHandler);
     window.removeEventListener('keydown', this.keyHandler);
     if (this.overlay.parentElement) {
       this.overlay.parentElement.removeChild(this.overlay);

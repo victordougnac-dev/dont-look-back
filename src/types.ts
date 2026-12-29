@@ -254,6 +254,8 @@ export type KeybindMap = Record<KeybindAction, string>;
 
 export type RadarSize = 'small' | 'medium' | 'large';
 
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+
 export interface GameSaveData {
   highestUnlockedLevel: number;
   currentSector: number;
@@ -268,6 +270,9 @@ export interface GameSaveData {
   mouseSensitivity: number;
   radarEnabled: boolean;
   radarSize: RadarSize;
+  touchControls: TouchControlsMode;
+  deathCount: number;
   keybinds: KeybindMap;
 }
+
 
