@@ -526,26 +526,11 @@ export class IntroSequence {
     (document.activeElement as HTMLElement | null)?.blur?.();
     const btn = this.briefingEl.querySelector('#briefing-next-btn') as HTMLButtonElement | null;
     if (btn) {
-      let handledTouch = false;
-      const triggerAdvance = (e: Event) => {
-        e.preventDefault();
+      btn.addEventListener('click', (e) => {
         e.stopPropagation();
         btn.blur();
-        this.audio.initOnUserGesture();
+        this.audio.initOnUserGesture(true);
         this.advanceBriefing();
-      };
-      btn.addEventListener('touchend', (e) => {
-        handledTouch = true;
-        triggerAdvance(e);
-      });
-      btn.addEventListener('click', (e) => {
-        if (handledTouch) {
-          handledTouch = false;
-          e.preventDefault();
-          e.stopPropagation();
-          return;
-        }
-        triggerAdvance(e);
       });
     }
   }

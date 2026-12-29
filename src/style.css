@@ -1603,3 +1603,88 @@ body {
   }
 }
 
+.orientation-lock-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(circle at center, rgba(16, 20, 14, 0.98) 0%, #030403 82%);
+  color: #e4eadb;
+  pointer-events: auto;
+  touch-action: none;
+  text-align: center;
+}
+
+.orientation-lock-card {
+  width: min(360px, 90vw);
+  padding: 26px 22px;
+  border-radius: 10px;
+  border: 1px solid rgba(158, 217, 94, 0.34);
+  background: rgba(9, 12, 9, 0.92);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85), inset 0 0 32px rgba(158, 217, 94, 0.04);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.orientation-lock-icon {
+  width: 64px;
+  height: 64px;
+  color: #9ed95e;
+  animation: rotate-to-landscape 2.2s ease-in-out infinite;
+}
+
+@keyframes rotate-to-landscape {
+  0%,
+  18% {
+    transform: rotate(0deg);
+  }
+  48%,
+  72% {
+    transform: rotate(-90deg);
+  }
+  92%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+.orientation-lock-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #ff9c3b;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 140, 36, 0.38);
+  background: rgba(255, 140, 36, 0.08);
+}
+
+.orientation-lock-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #eef3e6;
+}
+
+.orientation-lock-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #c5cebb;
+}
+
+.orientation-lock-sub {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: rgba(162, 174, 152, 0.8);
+}
+

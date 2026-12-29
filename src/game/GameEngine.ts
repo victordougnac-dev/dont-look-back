@@ -164,8 +164,11 @@ export class GameEngine {
   private deathBlackoutCurtain: HTMLDivElement | null = null;
   private deathBlackoutTimeout = 0;
 
-  // CrazyGames ad & touch device state
+  // CrazyGames ad, orientation lock & touch device state
   private adPaused = false;
+  private orientationPaused = false;
+  private playerDisabledByOrientation = false;
+  private orientationOverlay: HTMLDivElement | null = null;
   private detectedTouchDevice = false;
   private platformMuteUnsub: (() => void) | null = null;
 
@@ -261,8 +264,11 @@ export class GameEngine {
       this.detectedTouchDevice = true;
     }
     this.syncTouchControlsMode();
+    this.syncOrientationLock();
 
     window.addEventListener('resize', this.onResize);
+    window.addEventListener('orientationchange', this.onResize);
+    window.screen?.orientation?.addEventListener?.('change', this.onResize);
     window.addEventListener('keydown', this.onPauseKeyDown);
     window.addEventListener('pointerdown', this.onGlobalPointerDown, true);
     window.addEventListener('touchend', this.onGlobalAudioUnlock, true);
@@ -332,6 +338,7 @@ export class GameEngine {
       this.detectedTouchDevice = true;
     }
     this.syncTouchControlsMode();
+    this.syncOrientationLock();
 
     const pct = Math.round((this.saveData.completedLevels.length / LEVELS.length) * 100);
     crazyGames.reportCompletion(pct);
@@ -354,11 +361,79 @@ export class GameEngine {
     this.player.setTouchInputMode(enabled);
   }
 
+  private isTouchOrMobileViewport(): boolean {
+    if (typeof window === 'undefined') return false;
+    if (this.detectedTouchDevice || crazyGames.isMobileOrTablet()) return true;
+    if (window.matchMedia?.('(pointer: coarse)').matches) return true;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    if (/Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua)) return true;
+    return Math.min(window.innerWidth, window.innerHeight) <= 540;
+  }
+
+  private shouldEnforceLandscape(): boolean {
+    if (typeof window === 'undefined') return false;
+    return this.isTouchOrMobileViewport() && window.innerHeight > window.innerWidth;
+  }
+
+  private syncOrientationLock(): void {
+    const shouldPause = this.shouldEnforceLandscape();
+    if (shouldPause === this.orientationPaused) return;
+    this.orientationPaused = shouldPause;
+    this.audio.setOrientationPaused(shouldPause);
+
+    if (shouldPause) {
+      if (this.mode === 'playing') {
+        this.player.setEnabled(false);
+        this.playerDisabledByOrientation = true;
+        crazyGames.gameplayStop();
+      }
+      if (!this.orientationOverlay && typeof document !== 'undefined' && document.body) {
+        const el = document.createElement('div');
+        el.id = 'orientation-lock-overlay';
+        el.className = 'orientation-lock-overlay';
+        el.innerHTML = `
+          <div class="orientation-lock-card">
+            <div class="orientation-lock-badge">LANDSCAPE ONLY</div>
+            <svg class="orientation-lock-icon" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <rect x="20" y="10" width="24" height="44" rx="4" stroke="currentColor" stroke-width="2.8" />
+              <circle cx="32" cy="48" r="2" fill="currentColor" />
+              <path d="M12 28C10 19 16 10 25 8" stroke="#ff9c3b" stroke-width="2.5" stroke-linecap="round" />
+              <path d="M22 5L26 8L22 11" stroke="#ff9c3b" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <h2 class="orientation-lock-title">ROTATE YOUR DEVICE</h2>
+            <p class="orientation-lock-desc">
+              <strong>DON'T LOOK BACK</strong> can only be played in landscape mode.
+            </p>
+            <p class="orientation-lock-sub">
+              Your game is paused — turn your screen horizontally to continue right where you left off.
+            </p>
+          </div>
+        `;
+        document.body.appendChild(el);
+        this.orientationOverlay = el;
+      }
+    } else {
+      if (this.orientationOverlay) {
+        this.orientationOverlay.remove();
+        this.orientationOverlay = null;
+      }
+      this.lastTime = performance.now();
+      if (this.playerDisabledByOrientation) {
+        this.playerDisabledByOrientation = false;
+        if (this.mode === 'playing') {
+          this.player.setEnabled(true);
+          crazyGames.gameplayStart();
+        }
+      }
+    }
+  }
+
   private onGlobalPointerDown = (e: PointerEvent): void => {
     this.audio.initOnUserGesture(e.pointerType !== 'touch');
     if (e.pointerType === 'touch' && !this.detectedTouchDevice) {
       this.detectedTouchDevice = true;
       this.syncTouchControlsMode();
+      this.syncOrientationLock();
     }
   };
 
@@ -411,6 +486,7 @@ export class GameEngine {
     this.camera.updateProjectionMatrix();
     this.intro?.onResize(window.innerWidth, window.innerHeight);
     this.applyQuality(this.quality);
+    this.syncOrientationLock();
   };
 
   private startIntro(startSector1After: boolean): void {
@@ -1436,7 +1512,7 @@ export class GameEngine {
   }
 
   private togglePause(): void {
-    if (this.adPaused) return;
+    if (this.adPaused || this.orientationPaused) return;
     if (document.getElementById('lore-modal')) return;
     if (this.mode === 'playing') {
       this.mode = 'paused';
@@ -2490,7 +2566,7 @@ export class GameEngine {
   private loop = (): void => {
     this.animId = requestAnimationFrame(this.loop);
     if (this.mode === 'showcase') return;
-    if (this.adPaused) {
+    if (this.adPaused || this.orientationPaused) {
       this.lastTime = performance.now();
       return;
     }
@@ -2712,6 +2788,8 @@ export class GameEngine {
   dispose(): void {
     cancelAnimationFrame(this.animId);
     window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('orientationchange', this.onResize);
+    window.screen?.orientation?.removeEventListener?.('change', this.onResize);
     window.removeEventListener('keydown', this.onPauseKeyDown);
     window.removeEventListener('pointerdown', this.onGlobalPointerDown, true);
     window.removeEventListener('touchend', this.onGlobalAudioUnlock, true);
@@ -2720,6 +2798,8 @@ export class GameEngine {
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.canvas.removeEventListener('contextmenu', this.onPreventContextMenu);
     this.uiRoot.removeEventListener('contextmenu', this.onPreventContextMenu);
+    this.orientationOverlay?.remove();
+    this.orientationOverlay = null;
     this.platformMuteUnsub?.();
     this.platformMuteUnsub = null;
     crazyGames.dispose();
