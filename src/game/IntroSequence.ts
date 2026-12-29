@@ -49,7 +49,7 @@ export class IntroSequence {
   private triggeredWakeSound = false;
 
   private keyHandler: (e: KeyboardEvent) => void;
-  private pointerHandler: () => void;
+  private pointerHandler: (e: Event) => void;
 
   constructor(
     private uiRoot: HTMLElement,
@@ -241,15 +241,23 @@ export class IntroSequence {
 
     this.uiRoot.appendChild(this.overlay);
 
-    this.pointerHandler = () => {
-      this.audio.initOnUserGesture();
-      if (this.audioHintEl && (this.audio.isRunning() || this.briefingStep > 0)) {
+    this.pointerHandler = (e: Event) => {
+      const pe = typeof PointerEvent !== 'undefined' && e instanceof PointerEvent ? e : null;
+      const allowBless = !pe || pe.pointerType !== 'touch';
+      this.audio.initOnUserGesture(allowBless);
+      if (allowBless && this.briefingStep >= 3 && this.elapsed < 9.2) {
+        this.audio.armIntroDanceOnGesture();
+      }
+      if (
+        this.audioHintEl &&
+        (this.audio.isRunning() || this.audio.isIntroFallbackActive() || this.briefingStep > 0)
+      ) {
         this.audioHintEl.style.opacity = '0';
       }
     };
 
     this.keyHandler = (e: KeyboardEvent) => {
-      this.audio.initOnUserGesture();
+      this.audio.initOnUserGesture(true);
       if (this.audioHintEl) {
         this.audioHintEl.style.opacity = '0';
       }
@@ -262,7 +270,7 @@ export class IntroSequence {
       }
     };
 
-    window.addEventListener('pointerdown', this.pointerHandler);
+    window.addEventListener('pointerdown', this.pointerHandler, { passive: true });
     window.addEventListener('touchend', this.pointerHandler, { passive: true });
     window.addEventListener('click', this.pointerHandler);
     window.addEventListener('keydown', this.keyHandler);
@@ -558,6 +566,7 @@ export class IntroSequence {
       return;
     }
     if (this.briefingStep === 2) {
+      this.audio.armIntroDanceOnGesture();
       this.briefingStep = 3;
       this.briefingEl.classList.add('hidden');
       if (this.skipEl) {
@@ -609,7 +618,7 @@ export class IntroSequence {
       } else if (t < 2.0) {
         gifTempo = 1.0;
         this.audio.updateIntroAudio('hum', dt, distToCam, 1.0);
-        this.audio.updateIntroDanceTrack(this.gifElapsed, gifTempo, fadeIn);
+        this.audio.updateIntroDanceTrack(this.gifElapsed, gifTempo, Math.max(0.05, fadeIn));
       } else if (t < 4.8) {
         // 0.8 -> 4.8s = first 4.0s (halfway through the 7.99s GIF) at normal speed
         gifTempo = 1.0;

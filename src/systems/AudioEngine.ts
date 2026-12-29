@@ -27,7 +27,9 @@ export class AudioEngine {
 
   private introFallbackEl: HTMLAudioElement | null = null;
   private introFallbackBlessed = false;
+  private introFallbackBlessInFlight = false;
   private introFallbackPlaying = false;
+  private introTrackArmed = false;
 
   private started = false;
   private ambientClankTimer = 9;
@@ -53,6 +55,21 @@ export class AudioEngine {
     return Boolean(this.ctx && this.ctx.state === 'running');
   }
 
+  isIntroFallbackActive(): boolean {
+    return Boolean(this.introFallbackEl && this.introFallbackPlaying && !this.introFallbackEl.paused);
+  }
+
+  private isMobileOrTouchDevice(): boolean {
+    if (typeof window === 'undefined') return false;
+    const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+    const mobileUa = /Android|iPhone|iPad|iPod|Mobile|Tablet/i.test(ua);
+    const coarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+    const hasTouch =
+      typeof navigator !== 'undefined' &&
+      ((navigator.maxTouchPoints ?? 0) > 0 || 'ontouchstart' in window);
+    return mobileUa || (coarse && hasTouch);
+  }
+
   private refreshMasterOutput(): void {
     const muteNow = this.isEffectivelyMuted;
     if (this.masterGain && this.ctx) {
@@ -70,6 +87,7 @@ export class AudioEngine {
           : Math.max(0, Math.min(1, this.masterVolume * this.musicVolume * 0.72 * this.introTrackFade));
       } else {
         this.introFallbackEl.muted = true;
+        this.introFallbackEl.volume = 0;
       }
     }
   }
@@ -87,7 +105,7 @@ export class AudioEngine {
   setVisibilityMuted(hidden: boolean): void {
     this.hiddenMuted = hidden;
     this.refreshMasterOutput();
-    if (!hidden && this.ctx && this.ctx.state === 'suspended') {
+    if (!hidden && this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       void this.ctx.resume().catch(() => {});
     }
   }
@@ -98,7 +116,11 @@ export class AudioEngine {
       const el = new Audio(introDanceUrl);
       el.preload = 'auto';
       el.loop = true;
+      el.muted = true;
+      el.volume = 0;
       el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.style.display = 'none';
       const anyEl = el as unknown as {
         preservesPitch?: boolean;
         mozPreservesPitch?: boolean;
@@ -107,6 +129,14 @@ export class AudioEngine {
       anyEl.preservesPitch = false;
       anyEl.mozPreservesPitch = false;
       anyEl.webkitPreservesPitch = false;
+      try {
+        if (typeof document !== 'undefined' && document.body && !el.parentElement) {
+          document.body.appendChild(el);
+        }
+        el.load();
+      } catch {
+        // Ignore DOM/preload edge errors
+      }
       this.introFallbackEl = el;
     }
     return this.introFallbackEl;
@@ -124,9 +154,9 @@ export class AudioEngine {
   }
 
   private playSilentUnlockPulse(): void {
-    if (!this.ctx) return;
+    if (!this.ctx || this.ctx.state === 'closed') return;
     try {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state !== 'running') {
         void this.ctx.resume().catch(() => {});
       }
       const silentBuf = this.ctx.createBuffer(1, 1, 22050);
@@ -141,8 +171,16 @@ export class AudioEngine {
 
   private blessIntroFallbackOnGesture(): void {
     const el = this.ensureIntroFallbackEl();
-    if (!el || this.introFallbackBlessed) return;
-    this.introFallbackBlessed = true;
+    if (
+      !el ||
+      this.introFallbackBlessed ||
+      this.introFallbackBlessInFlight ||
+      this.introFallbackPlaying ||
+      this.introTrackArmed
+    ) {
+      return;
+    }
+    this.introFallbackBlessInFlight = true;
     try {
       el.muted = true;
       el.volume = 0;
@@ -150,36 +188,101 @@ export class AudioEngine {
       if (p && typeof p.then === 'function') {
         void p
           .then(() => {
-            if (!this.introFallbackPlaying) {
+            this.introFallbackBlessInFlight = false;
+            this.introFallbackBlessed = true;
+            if (!this.introFallbackPlaying && !this.introTrackArmed) {
               el.pause();
               el.currentTime = 0;
             }
           })
           .catch(() => {
+            this.introFallbackBlessInFlight = false;
             this.introFallbackBlessed = false;
           });
+      } else {
+        this.introFallbackBlessInFlight = false;
+        this.introFallbackBlessed = true;
       }
     } catch {
+      this.introFallbackBlessInFlight = false;
       this.introFallbackBlessed = false;
     }
   }
 
-  initOnUserGesture(): void {
+  /**
+   * Call synchronously inside a real user gesture (touchend / click / keydown) right before
+   * the intro starts so mobile browsers keep the audio element active across the 0.8s hum.
+   */
+  armIntroDanceOnGesture(): void {
     this.unlockIosAudioSession();
-    this.blessIntroFallbackOnGesture();
+    const el = this.ensureIntroFallbackEl();
+    if (!el) return;
+    this.introTrackArmed = true;
+    try {
+      el.loop = true;
+      el.playbackRate = 1.0;
+      if (!this.introFallbackPlaying) {
+        el.muted = true;
+        el.volume = 0;
+        if (el.paused) {
+          try {
+            el.currentTime = 0;
+          } catch {
+            // Ignore seek before metadata is ready
+          }
+        }
+      }
+      if (el.paused) {
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          void p
+            .then(() => {
+              this.introFallbackBlessed = true;
+            })
+            .catch(() => {
+              if (!this.introFallbackPlaying) {
+                this.introTrackArmed = false;
+              }
+            });
+        } else {
+          this.introFallbackBlessed = true;
+        }
+      }
+    } catch {
+      if (!this.introFallbackPlaying) {
+        this.introTrackArmed = false;
+      }
+    }
+  }
+
+  initOnUserGesture(allowMediaBlessing = true): void {
+    this.unlockIosAudioSession();
+    if (allowMediaBlessing) {
+      this.blessIntroFallbackOnGesture();
+    }
 
     if (this.started) {
-      this.playSilentUnlockPulse();
+      if (allowMediaBlessing || (this.ctx && this.ctx.state === 'running')) {
+        this.playSilentUnlockPulse();
+      }
       void this.ensureIntroTrackLoaded();
-      if (this.introTrackWanted && !this.introTrackSource) {
-        this.updateIntroDanceTrack(
-          this.introTrackOffset,
-          this.introTrackTempo,
-          this.introTrackFade
-        );
+      if (allowMediaBlessing && (this.introTrackWanted || this.introTrackArmed)) {
+        if (this.introFallbackEl?.paused) {
+          this.armIntroDanceOnGesture();
+        }
+        if (this.introTrackWanted) {
+          this.updateIntroDanceTrack(
+            this.introTrackOffset,
+            this.introTrackTempo,
+            this.introTrackFade
+          );
+        }
       }
       return;
     }
+
+    // On touch devices, wait for touchend/click rather than pointerdown so iOS WebKit unlocks cleanly
+    if (!allowMediaBlessing) return;
 
     const AudioCtx =
       window.AudioContext ||
@@ -1018,7 +1121,7 @@ export class AudioEngine {
     this.introTrackFade = clampedFade;
 
     if (this.isEffectivelyMuted) {
-      if (this.introFallbackEl && this.introFallbackPlaying) {
+      if (this.introFallbackEl) {
         this.introFallbackEl.muted = true;
         this.introFallbackEl.volume = 0;
       }
@@ -1028,33 +1131,51 @@ export class AudioEngine {
     const canUseWebAudio =
       Boolean(this.ctx && this.musicGain && this.introTrackBuffer && this.ctx.state === 'running');
 
-    if (this.ctx && this.ctx.state === 'suspended') {
+    if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') {
       void this.ctx.resume().catch(() => {});
     }
     if (this.ctx && !this.introTrackBuffer) {
       void this.ensureIntroTrackLoaded();
     }
 
-    if (!canUseWebAudio || !this.ctx || !this.musicGain || !this.introTrackBuffer) {
-      // Mobile fallback: drive blessed HTMLAudioElement so intro music always plays on phones/tablets
+    const preferHtmlIntro = this.isMobileOrTouchDevice();
+    const shouldDriveHtml =
+      (preferHtmlIntro && !this.introTrackSource) ||
+      !canUseWebAudio ||
+      !this.ctx ||
+      !this.musicGain ||
+      !this.introTrackBuffer;
+
+    if (shouldDriveHtml) {
       const el = this.ensureIntroFallbackEl();
       if (el) {
+        // Mobile media engines mute <audio> if playbackRate < 0.5; clamp rate >= 0.5 and taper volume smoothly
+        const htmlRate = Math.max(0.5, clampedTempo);
+        const slowTaper = clampedTempo < 0.45 ? 0.65 + 0.35 * (clampedTempo / 0.45) : 1.0;
         const vol = Math.max(
           0,
-          Math.min(1, this.masterVolume * this.musicVolume * 0.72 * clampedFade)
+          Math.min(1, this.masterVolume * this.musicVolume * 0.72 * clampedFade * slowTaper)
         );
-        el.muted = false;
-        el.volume = vol;
-        el.playbackRate = clampedTempo;
-        if (!this.introFallbackPlaying) {
+        const wasPlaying = this.introFallbackPlaying;
+        if (!wasPlaying) {
           this.introFallbackPlaying = true;
           try {
             if (Number.isFinite(el.duration) && el.duration > 0.2) {
-              el.currentTime = ((offsetSec % el.duration) + el.duration) % el.duration;
+              const targetTime = ((offsetSec % el.duration) + el.duration) % el.duration;
+              if (!this.introTrackArmed || Math.abs(el.currentTime - targetTime) > 0.28) {
+                el.currentTime = targetTime;
+              }
+            } else if (this.introTrackArmed && el.currentTime > 0.35) {
+              el.currentTime = 0;
             }
           } catch {
             // Ignore seek before metadata ready
           }
+        }
+        el.muted = false;
+        el.volume = vol;
+        el.playbackRate = htmlRate;
+        if (el.paused) {
           const p = el.play();
           if (p && typeof p.catch === 'function') {
             void p.catch(() => {
@@ -1062,13 +1183,22 @@ export class AudioEngine {
             });
           }
         }
+        if (!el.paused || !canUseWebAudio) {
+          return;
+        }
+      } else if (!canUseWebAudio) {
+        return;
       }
-      return;
     }
 
-    // Web Audio buffer is ready & running — silence fallback element if it started first
-    if (this.introFallbackEl && this.introFallbackPlaying) {
+    if (!canUseWebAudio || !this.ctx || !this.musicGain || !this.introTrackBuffer) return;
+
+    // Desktop Web Audio buffer is ready & running — silence fallback element if it started first
+    if (this.introFallbackEl && (this.introFallbackPlaying || this.introTrackArmed)) {
       this.introFallbackPlaying = false;
+      this.introTrackArmed = false;
+      this.introFallbackEl.muted = true;
+      this.introFallbackEl.volume = 0;
       try {
         this.introFallbackEl.pause();
       } catch {
@@ -1118,8 +1248,11 @@ export class AudioEngine {
 
   stopIntroDanceTrack(hard = false): void {
     this.introTrackWanted = false;
+    this.introTrackArmed = false;
     if (this.introFallbackEl) {
       this.introFallbackPlaying = false;
+      this.introFallbackEl.muted = true;
+      this.introFallbackEl.volume = 0;
       try {
         this.introFallbackEl.pause();
         this.introFallbackEl.currentTime = 0;
@@ -1748,6 +1881,10 @@ export class AudioEngine {
   dispose(): void {
     this.stopIntroDanceTrack(true);
     this.stopElevatorRideHum();
+    if (this.introFallbackEl?.parentElement) {
+      this.introFallbackEl.parentElement.removeChild(this.introFallbackEl);
+    }
+    this.introFallbackEl = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

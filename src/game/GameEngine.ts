@@ -267,6 +267,7 @@ export class GameEngine {
     window.addEventListener('pointerdown', this.onGlobalPointerDown, true);
     window.addEventListener('touchend', this.onGlobalAudioUnlock, true);
     window.addEventListener('click', this.onGlobalAudioUnlock, true);
+    window.addEventListener('keydown', this.onGlobalAudioUnlock, true);
     document.addEventListener('visibilitychange', this.onVisibilityChange);
     canvas.addEventListener('contextmenu', this.onPreventContextMenu);
     uiRoot.addEventListener('contextmenu', this.onPreventContextMenu);
@@ -354,7 +355,7 @@ export class GameEngine {
   }
 
   private onGlobalPointerDown = (e: PointerEvent): void => {
-    this.audio.initOnUserGesture();
+    this.audio.initOnUserGesture(e.pointerType !== 'touch');
     if (e.pointerType === 'touch' && !this.detectedTouchDevice) {
       this.detectedTouchDevice = true;
       this.syncTouchControlsMode();
@@ -362,7 +363,7 @@ export class GameEngine {
   };
 
   private onGlobalAudioUnlock = (): void => {
-    this.audio.initOnUserGesture();
+    this.audio.initOnUserGesture(true);
   };
 
   private onVisibilityChange = (): void => {
@@ -2715,6 +2716,7 @@ export class GameEngine {
     window.removeEventListener('pointerdown', this.onGlobalPointerDown, true);
     window.removeEventListener('touchend', this.onGlobalAudioUnlock, true);
     window.removeEventListener('click', this.onGlobalAudioUnlock, true);
+    window.removeEventListener('keydown', this.onGlobalAudioUnlock, true);
     document.removeEventListener('visibilitychange', this.onVisibilityChange);
     this.canvas.removeEventListener('contextmenu', this.onPreventContextMenu);
     this.uiRoot.removeEventListener('contextmenu', this.onPreventContextMenu);
