@@ -157,9 +157,10 @@ export class PlayerController {
 
   addLookDelta(dx: number, dy: number): void {
     if (!this.enabled) return;
-    const sens = 0.0052 * this.mouseSensitivity;
-    this.yaw -= dx * sens;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.32, 1.32);
+    const yawSens = 0.0115 * this.mouseSensitivity;
+    const pitchSens = 0.0082 * this.mouseSensitivity;
+    this.yaw -= dx * yawSens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * pitchSens, -1.32, 1.32);
   }
 
   private isCodeBoundToAny(code: string, exclude?: KeybindAction): boolean {
@@ -343,7 +344,8 @@ export class PlayerController {
     if (!this.enabled) return;
     let dx = 0;
     let dy = 0;
-    let sens = 0.0024 * this.mouseSensitivity;
+    let yawSens = 0.0024 * this.mouseSensitivity;
+    let pitchSens = yawSens;
     if (document.pointerLockElement === this.canvas) {
       dx = e.movementX;
       dy = e.movementY;
@@ -355,13 +357,19 @@ export class PlayerController {
       dy = e.clientY - this.lastPointerY;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
-      sens = (e.pointerType === 'touch' ? 0.0052 : 0.0044) * this.mouseSensitivity;
+      if (e.pointerType === 'touch') {
+        yawSens = 0.0115 * this.mouseSensitivity;
+        pitchSens = 0.0082 * this.mouseSensitivity;
+      } else {
+        yawSens = 0.0044 * this.mouseSensitivity;
+        pitchSens = yawSens;
+      }
     } else {
       return;
     }
 
-    this.yaw -= dx * sens;
-    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * sens, -1.32, 1.32);
+    this.yaw -= dx * yawSens;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - dy * pitchSens, -1.32, 1.32);
   };
 
   private handleWheel = (e: WheelEvent): void => {
