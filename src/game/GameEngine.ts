@@ -188,6 +188,7 @@ export class GameEngine {
     directorFactory?: DirectorFactory,
     options?: {
       startInTestMode?: boolean;
+      startAtFinalElevatorTest?: boolean;
       disablePointerLock?: boolean;
       startOnMenu?: boolean;
       allowTestModeButton?: boolean;
@@ -280,9 +281,15 @@ export class GameEngine {
 
     void this.initCrazyGames();
 
-    const urlTest =
-      typeof window !== 'undefined' && window.location.search.includes('test=1');
-    if (options?.startInTestMode || urlTest) {
+    const urlSearch = typeof window !== 'undefined' ? window.location.search : '';
+    const urlTest = urlSearch.includes('test=1');
+    const urlFinalElevatorTest = urlSearch.includes('elevatorTest=5');
+    if (options?.startAtFinalElevatorTest || urlFinalElevatorTest) {
+      this.isTestModeSession = false;
+      this.isInspectSafeMode = true;
+      this.isElevatorPreviewMode = true;
+      this.startLevel(5, false, false, true);
+    } else if (options?.startInTestMode || urlTest) {
       this.isTestModeSession = true;
       this.isInspectSafeMode = TEMP_INSPECT_ENABLED && this.inspectSafeInTestMode;
       this.startLevel(0);
@@ -1541,7 +1548,12 @@ export class GameEngine {
       });
       overlay.querySelector('#restart-btn')?.addEventListener('click', () => {
         overlay.remove();
-        this.startLevel(this.currentLevel?.definition.id ?? this.selectedLevel);
+        this.startLevel(
+          this.currentLevel?.definition.id ?? this.selectedLevel,
+          false,
+          false,
+          this.isElevatorPreviewMode
+        );
       });
       overlay.querySelector('#quit-btn')?.addEventListener('click', () => {
         overlay.remove();
